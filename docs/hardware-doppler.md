@@ -59,7 +59,7 @@ Read from the PLL registers with Amazon's kernel running: 1000 MHz for the CPU a
 VDD1 at 1.35 V and the chip's speed bin fused for it. The image runs the same. VDD1 stays at 1.35 V at every
 clock, as both cores hang off it.
 
-The kernel reads 78 to 80 °C at the die in normal use and 84 to 86 °C after 7 minutes of full CPU load. The kernel lowers the CPU's clock from 85 °C on (800, then 600 MHz) and shuts down at 90 °C. In the
+The kernel reads 78 to 80 °C at the die in normal use and 84 to 86 °C after 7 minutes of full CPU load or 90 seconds of AirPlay. The kernel lowers the CPU's clock from 85 °C on (800, then 600 MHz) and shuts down at 90 °C. In the
 load test it held the temperature there, and nothing shut down.
 
 ## Wi-Fi and Bluetooth
