@@ -19,8 +19,16 @@ say() { echo "techo5-bt: $*" > /dev/kmsg; }
 # with, however it ends.
 trap 'touch /run/techo5/bt-settled' EXIT
 
-[ -e /dev/vhci ] || { say "no /dev/vhci (kernel without Bluetooth); skipping"; exit 0; }
-[ -x /usr/local/bin/btbridge ] || { say "no btbridge in this slot"; exit 0; }
+# A board whose chip the kernel can drive on a UART carries its own program for btbridge's part: it is given
+# the address and stays while hci0 is up (the Echo 1st gen's).
+ATTACH=/usr/local/sbin/techo5-bt-attach
+if [ -x $ATTACH ]; then
+	[ -e /sys/class/bluetooth ] || { say "kernel without Bluetooth; skipping"; exit 0; }
+else
+	ATTACH=
+	[ -e /dev/vhci ] || { say "no /dev/vhci (kernel without Bluetooth); skipping"; exit 0; }
+	[ -x /usr/local/bin/btbridge ] || { say "no btbridge in this slot"; exit 0; }
+fi
 BLUETOOTHD=$(command -v bluetoothd || echo /usr/lib/bluetooth/bluetoothd)
 [ -x "$BLUETOOTHD" ] || { say "no bluetoothd in this slot"; exit 0; }
 
@@ -114,7 +122,11 @@ fi
 	# it, which the 3.18 kernel takes as a failed init (cmd/btbridge/h4.go).
 	# -accept-as-peripheral: asked for a role switch when it accepts a phone's connection, it leaves
 	# the link unable to authenticate, and no phone could connect to play to the Dot.
-	btbridge -bdaddr "$bdaddr" -max-feature-page 1 -accept-as-peripheral $LEGACY_ADV >> $LOG/btbridge.log 2>&1
+	if [ -n "$ATTACH" ]; then
+		$ATTACH "$bdaddr" >> $LOG/btbridge.log 2>&1
+	else
+		btbridge -bdaddr "$bdaddr" -max-feature-page 1 -accept-as-peripheral $LEGACY_ADV >> $LOG/btbridge.log 2>&1
+	fi
 	sleep 2
 	# A new hci0 comes up with bluetoothd's saved settings: put it right (again, above).
 	again &

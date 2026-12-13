@@ -70,7 +70,9 @@ BOARD_PACKAGE_DIRS = {'dot': HOTSPOT_DIRS, 'donut': HOTSPOT_DIRS + (('donut', 'a
 # What the Echo 1st gen's image (--board doppler) takes from --doppler: the modules of its own mainline kernel,
 # for the Wi-Fi and the DSP, and what techo5-afe sets the codecs and the DSP's clock with.
 DOPPLER_MODULES = ('ath6kl_core.ko', 'ath6kl_sdio.ko', 'cmemk.ko', 'dsplinkk.ko', 'lpm_omap3530.ko', 'stockabi.ko')
-DOPPLER_TOOLS = ('busybox', 'codec', 'alsaleer.so')
+DOPPLER_TOOLS = ('busybox', 'codec', 'alsaleer.so', 'hciattach')
+# Its Bluetooth chip's patch and settings, linux-firmware's ar3k/1020201.
+DOPPLER_BT = ('PS_ASIC.pst', 'RamPatch.txt')
 
 
 def package_dirs(board):
@@ -140,7 +142,7 @@ def main():
     # The Echo 1st gen: echod built with -tags dot,doppler, Alpine's wpa_supplicant (its driver is mainline's
     # ath6kl) and no btbridge (its Bluetooth is a plain UART).
     doppler = a.board == 'doppler'
-    doppler_files = [j(a.doppler, f) for f in DOPPLER_MODULES + DOPPLER_TOOLS] if doppler else []
+    doppler_files = [j(a.doppler, f) for f in DOPPLER_MODULES + DOPPLER_TOOLS + DOPPLER_BT] if doppler else []
     # The Echo Dot 4th gen (brownie) is built as the Echo Dot 5th gen is, with its own overlay
     # (rootfs-brownie), echod built with -tags dot,cannoli,brownie, no system_a adoption (so no
     # ubiblock), and Bluetooth only once a stack built for its 4.9 kernel is given (--bt-modules
@@ -239,6 +241,8 @@ def main():
             cmd += ['--data', '%s=/usr/lib/techo5/modules/%s' % (j(a.doppler, f), f)]
         for f in DOPPLER_TOOLS:
             cmd += ['--add', '%s=/usr/lib/techo5/doppler/%s' % (j(a.doppler, f), f)]
+        for f in DOPPLER_BT:
+            cmd += ['--data', '%s=/lib/firmware/ar3k/1020201/%s' % (j(a.doppler, f), f)]
     else:
         cmd += ['--add', a.wmtup + '=/usr/local/bin/wmtup']
     if cannoli and not brownie:
@@ -247,6 +251,8 @@ def main():
     def licenses(name):
         for f in sorted(glob.glob(j(HERE, 'licenses', name, '*'))):
             cmd.extend(['--data', '%s=/usr/share/licenses/%s/%s' % (f, name, os.path.basename(f))])
+    if doppler:
+        licenses('ar3k')
     if os.path.exists(a.librespot):
         cmd += ['--add', a.librespot + '=/usr/local/bin/techo5-librespot']
         licenses('librespot')

@@ -1,0 +1,19 @@
+#!/bin/busybox.static sh
+# techo5-bt-attach <address>: the Echo 1st gen's Bluetooth, in btbridge's place (techo5-bt). The QCA6234's
+# Bluetooth side is an AR3002 on UART 2: reset by gpio 22, then BlueZ's hciattach loads its patch and
+# settings (/lib/firmware/ar3k) and stays while hci0 is up. They are linux-firmware's, not the unit's own:
+# Amazon's settings turn low energy off, and the chip then says it is Bluetooth 3.0.
+BB=/bin/busybox.static
+for c in /sys/class/gpio/gpiochip*; do
+	case "$($BB readlink -f "$c/device")" in *48310000.gpio*) b=$($BB cat "$c/base") ;; esac
+done
+[ -n "$b" ] || { echo "no GPIO bank 1"; $BB sleep 60; exit 1; }
+g=$((b + 22))
+d=/sys/class/gpio/gpio$g
+[ -e $d ] || echo $g > /sys/class/gpio/export
+echo low > $d/direction
+$BB usleep 50000
+echo 1 > $d/value
+$BB usleep 200000
+exec /usr/lib/techo5/doppler/hciattach -n /dev/ttyS2 ath3k 3000000 flow nosleep \
+	${1:+"$(echo "$1" | $BB sed 's/../&:/g; s/:$//')"}

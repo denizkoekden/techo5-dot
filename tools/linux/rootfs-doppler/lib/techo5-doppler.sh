@@ -47,3 +47,24 @@ t5_data() {
 	fi
 	echo "$_l"
 }
+
+# t5_idme <mac|btmac>: a factory address, twelve hex digits in lower case, from Fire OS's idme partition. It
+# holds several copies, and blank ones are zeros.
+t5_idme() {
+	_u=$($BB grep -l '^PARTNAME=idme$' /sys/class/block/"$(t5_disk MMC)"p*/uevent) || return 1
+	_u=${_u%/uevent}
+	$BB strings -n 12 "/dev/${_u##*/}" | $BB sed -nE "s/^$1=([0-9A-Fa-f]{12}).*/\1/p" |
+		$BB grep -vx 000000000000 | $BB head -n 1 | $BB tr A-F a-f | $BB grep .
+}
+
+# t5_board_mac <file> <address>: the address into the Wi-Fi's board data, whose own is Atheros's placeholder,
+# the same on every unit. It is six bytes at 8; the two at 4 make the exclusive or of all words 0xffff.
+t5_board_mac() {
+	_h=$($BB xxd -p -s 4 -l 10 "$1")
+	case "$2" in *[!0-9a-f]*) return 1 ;; esac
+	[ ${#2} = 12 ] && [ ${#_h} = 20 ] || return 1
+	_x=0x${_h%????????????????}
+	for _w in $(echo "${_h#????????}$2" | $BB sed 's/..../& /g'); do _x=$((_x ^ 0x$_w)); done
+	printf '%04x' $_x | $BB xxd -r -p | $BB dd of="$1" bs=1 seek=4 conv=notrunc 2>/dev/null
+	echo "$2" | $BB xxd -r -p | $BB dd of="$1" bs=1 seek=8 conv=notrunc 2>/dev/null
+}

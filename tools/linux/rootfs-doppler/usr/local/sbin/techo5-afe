@@ -69,12 +69,12 @@ fi
 [ -e /sys/bus/i2c/drivers/tlv320aic32x4/2-0018 ] && echo 2-0018 > /sys/bus/i2c/drivers/tlv320aic32x4/unbind
 reg 0x48002274 32 $(($(reg 0x48002274) | 0x18)) # McBSP1 receives on CLKX and FSX
 
-# The DSP's clock, DPLL2, at 660 MHz from 19.2 MHz, only while the DSP is in reset.
+# The DSP's clock, DPLL2, at 800 MHz from 19.2 MHz as under Fire OS, only while the DSP is in reset.
 if [ $(($(reg 0x48306050) & 7)) = 7 ]; then
 	c=$(($(reg 0x48004004) & ~7))
 	reg 0x48004004 32 $((c | 5))
 	i=0; while [ $(($(reg 0x48004024) & 1)) = 1 ] && [ $i -lt 20 ]; do $BB usleep 10000; i=$((i + 1)); done
-	reg 0x48004040 32 $((($(reg 0x48004040) & ~0x7ff7f) | 550 << 8 | 15))
+	reg 0x48004040 32 $((($(reg 0x48004040) & ~0x7ff7f) | 375 << 8 | 8))
 	reg 0x48004044 32 1
 	reg 0x48004004 32 $((c | 7))
 	i=0; while [ $(($(reg 0x48004024) & 1)) = 0 ] && [ $i -lt 20 ]; do $BB usleep 10000; i=$((i + 1)); done

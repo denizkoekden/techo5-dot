@@ -201,6 +201,7 @@ if [ -n "$LOCKED" ] && E=$(t5_disk MMC); then
 		if [ -s /android/lib/firmware/$F/fw.ram.bin ]; then
 			SYSTEM=$n
 			for f in fw.ram.bin otp.bin bdata.bin; do $BB cp /android/lib/firmware/$F/$f /run/firmware/$F/; done
+			m=$(t5_idme mac) && t5_board_mac /run/firmware/$F/bdata.bin "$m" || say "no factory Wi-Fi address"
 		fi
 		$BB umount /android
 		[ -n "$SYSTEM" ] && break
@@ -280,6 +281,15 @@ if [ -x /usr/sbin/dnsmasq ] && ! $BB grep -q '^techo5-dns:' /etc/passwd; then
 fi
 if $BB grep -q '^techo5-dns:' /etc/passwd; then
 	$BB grep -Eq "^inet:.*[:,]techo5-dns(,|\$)" /etc/group || $BB sed -i -E "/^inet:/{s/:\$/:techo5-dns/;t;s/\$/,techo5-dns/}" /etc/group
+fi
+
+# --- Bluetooth: the chip by techo5-bt-attach, with the factory address, and BlueZ, bluez-alsa and echod's BLE
+# proxy on hci0 as on the Dot 2 (usr/local/sbin/techo5-bt). Connections go through bluetoothd (-E).
+if [ -d /data/techo5-linux ]; then
+	b=/data/techo5-linux/bluetooth
+	$BB mkdir -p $b
+	[ -n "$LOCKED" ] && [ ! -s $b/bdaddr ] && a=$(t5_idme btmac) && echo "$a" > $b/bdaddr
+	TECHO5_BT_CONNECT=1 /usr/local/sbin/techo5-bt > /dev/null 2>&1 &
 fi
 
 # --- Everything the daemon needs is there: let it start (techo5-run waits on this).
