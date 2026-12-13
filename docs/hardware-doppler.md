@@ -130,7 +130,8 @@ no low energy. linux-firmware's `ar3k/1020201` files give it Bluetooth 4.0 with 
 
 There is no sign-in hotspot. This firmware offers the driver one interface, so an access point can't run beside the
 link (`iw` gets "Not a supported interface type"). In place of the link, which is all a first setup needs, an access point
-starts without an error, but a phone didn't see its network. I haven't found out why. Wi-Fi setup is
+starts without an error, but a phone didn't see its network: the chip's count of frames sent stands still, with
+Fire OS's firmware and with Qualcomm's own 3.5.0.349-1. I haven't found out why. Wi-Fi setup is
 Improv over Bluetooth: with no network, the unit offers it 45 seconds after the daemon starts, and a press
 of the action button lets a phone in. Holding the mute button for it, as on the Dots, doesn't work here: the kernel
 only sees the state of the latch.
@@ -233,10 +234,14 @@ to 683 ms late and lost one packet in ten; with it off, 13 ms and none.
       injected, and no phone has joined it yet).
 - [x] AirPlay 2 from Music Assistant: 7 short gaps in 13 minutes, while the wake word lost 0.1 to 5 of its 50
       frames a second. With soxr's interpolation it stuttered all the way through, so this build uses `vernier`.
-- [x] Spotify Connect starts and is advertised. Nothing has been played over it yet.
+- [ ] Playing over Spotify Connect. A phone finds the unit and connects to it, but Spotify refused it the key to the
+      track (`error audio key 0 1`), as it does librespot on other devices: see AirPlay and Spotify Connect in TECHO5's
+      setup guide.
 - [x] A start after a power cut: no noise from the speaker, and the unit comes up on Wi-Fi (one run, with the serial console connected).
 - [x] The volume ring and its LEDs, by hand: they run the same way round, and follow the volume a phone sets.
 - [x] Bluetooth audio from an iPhone, paired and playing.
+- [x] A start after a power cut from the eMMC, with no card in: Amazon's U-Boot goes to `main-A` by itself, and the
+      sound is up 30 seconds after the kernel starts (one run).
 - [ ] The action button and the mute button, by hand.
 - [x] The DSP's echo canceller works ([Sound and volume](#sound-and-volume)). The CPU has no room for the daemon's.
 - [ ] The proxy's connections (it advertises them), and Bluetooth audio to another speaker.
