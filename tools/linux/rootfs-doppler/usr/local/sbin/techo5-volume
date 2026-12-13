@@ -1,0 +1,15 @@
+#!/bin/busybox.static sh
+# techo5-volume: the volume echod asks for, passed to Fire OS's audio service, which gives it to the DSP and
+# to the DAC; respawned by init. One value a line, 0 to 175 in half dB, 127 for 0 dB. The last one is kept for
+# techo5-afe, which sets it again before the amplifier comes on.
+BB=/bin/busybox.static
+P=/run/techo5/volume
+while [ ! -e /run/techo5/afe-up ]; do $BB sleep 1; done
+[ -p $P ] || $BB mkfifo -m 600 $P
+exec 3<> $P
+while read -r v <&3; do
+	case $v in '' | *[!0-9]*) continue ;; esac
+	[ "$v" -le 175 ] || continue
+	echo "$v" > $P.last
+	$BB env -i PATH=/bin:/usr/bin $BB chroot /stock /usr/local/bin/lipc-set-prop com.doppler.audio rawVolume "$v" > /dev/null 2>&1
+done

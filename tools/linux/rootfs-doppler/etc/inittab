@@ -1,8 +1,9 @@
 # busybox init in a rootfs slot (rootfs/etc/inittab), with the Echo 1st gen's own entries: the console is
-# the serial port's, and techo5-afe and techo5-speaker keep the DSP's audio service and the way into it.
+# the serial port's, and techo5-afe, techo5-speaker and techo5-volume keep the DSP's audio service and the way into it.
 ::sysinit:/etc/techo5/boot.sh
 ::respawn:/usr/local/sbin/techo5-afe
 ::respawn:/usr/local/sbin/techo5-speaker
+::respawn:/usr/local/sbin/techo5-volume
 ::respawn:/usr/local/sbin/techo5-run
 ::respawn:/usr/local/sbin/techo5-logs
 ttyS0::respawn:-/bin/busybox.static sh -l

@@ -89,6 +89,7 @@ $LIB/codec an > /dev/null || { say "the codecs did not answer"; exec $BB sleep 6
 	i=0
 	while [ $i -lt 30 ] && ! $BB pidof audioproxyd > /dev/null; do $BB sleep 1; i=$((i + 1)); done
 	$BB sleep 8
+	[ -s /run/techo5/volume.last ] && stock lipc-set-prop com.doppler.audio rawVolume "$($BB cat /run/techo5/volume.last)"
 	reg 0x49056094 32 0x2 # the amplifier, gpio 129
 	$BB touch /run/techo5/afe-up
 	say "up, DSP at $((19200 * (($(reg 0x48004040) >> 8) & 0x7ff) / (($(reg 0x48004040) & 0x7f) + 1) / 1000)) MHz"
