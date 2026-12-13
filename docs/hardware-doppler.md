@@ -21,7 +21,7 @@ started from an SD card, and with a daemon build of its own (`-tags dot,doppler`
 
 | Item | Value |
 |---|---|
-| SoC | TI DM3725, one Cortex-A8 at 1 GHz and a C64x+ DSP at 800 MHz, the clocks Amazon's kernel runs them at ([Clocks](#clocks)),, a GP part: its ROM runs unsigned loaders from an SD card |
+| SoC | TI DM3725, one Cortex-A8 at 1 GHz and a C64x+ DSP at 800 MHz, the clocks Amazon's kernel runs them at ([Clocks](#clocks)), a GP part: its ROM runs unsigned loaders from an SD card |
 | Memory | 256 MB LPDDR, of which the mainline kernel has 179 MB: the rest is the DSP's |
 | Storage | 4 GB eMMC |
 | Microphones | 7, read by the DSP |
@@ -52,6 +52,26 @@ Amazon's service must not be killed while the DSP runs. With its link closed, th
 memory is a bus error, and that can panic the kernel. Shutdown therefore leaves it alone: the amplifier
 goes off, the filesystems go read-only, and the unit resets. Asked to stop (`TERM`), the service ended and
 came back 8 times out of 8, in about ten seconds.
+
+## Sound and volume
+
+Playback goes through the parts Fire OS uses. The DSP sums the two channels to mono. The DAC is the crossover: the left
+channel drives the woofer and the right one the tweeter, split at 1 kHz with a high-pass at about 40 Hz, and a
+limiter at -6 dBFS. `techo5-afe` loads it with the coefficients from Amazon's kernel. I read them from the disassembly and
+haven't compared them with the registers of a running Fire OS.
+
+The volume is Fire OS's own too. Its table turns a percentage into 0 to 175 in half-dB steps, 127 being 0 dB and 175
++24 dB, and its audio service gives that to the DAC and to the DSP. The daemon writes the value to `/run/techo5/volume`,
+`techo5-volume` passes it on, and the daemon scales only what has to be quieter than the rest, such as a reply under music. 30%
+gives 99, 50% gives 125.
+
+Measured with the unit's microphones:
+
+- The DSP is flat from 85 to 145 at levels from -51 to -12 dBFS: the response stays within a few tenths of a dB.
+- At 160 it lifts the sound by about 0.5 dB, and at 175 by 2 to 2.4 dB from 150 Hz up.
+- Loud bass is held back by up to 6 dB at 160, with the treble almost unchanged.
+
+With music at 50% the echo canceller in the DSP takes it down by about 28 dB, and both of two spoken questions got their answer.
 
 ## Clocks
 
