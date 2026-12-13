@@ -1,7 +1,8 @@
 # Echo 1st gen (2014) — `doppler`
 
-> **In development, on one unit.** The daemon runs on it: wake word, microphones and the speaker's path.
-> There is no image and no installer yet, and nothing here touches the unit's eMMC. [The first
+> **In development, on one unit.** It starts from an SD card into a TECHO5 image and answers as a Home
+> Assistant voice satellite. There is no installer, and the image needs parts that aren't in this
+> repository ([The image](#the-image)). Nothing here writes to the unit's eMMC. [The first
 > unit](#the-first-unit) has what was measured and what is open.
 
 The Echo 1st gen shares nothing with the MediaTek Echos. It is an OMAP3: one Cortex-A8 core, 256 MB of
@@ -45,7 +46,13 @@ The kernel side is TI's DSPLink (GPL) ported to the current kernel. What the dae
   is cut to 96 ms, from the half a second Amazon's system keeps, so that a wake word isn't answered late.
 
 The DSP has to run at 660 MHz. At the 520 MHz the first stage loader leaves it at, it drops
-microphone frames whenever the speaker plays.
+microphone frames whenever the speaker plays. Amazon's own kernel runs it at 800 MHz and the CPU at
+1 GHz, read from the PLL registers with that kernel running; neither has been tried here.
+
+Amazon's service must not be killed while the DSP runs. With its link closed, the DSP's next access to
+memory is a bus error, and that can panic the kernel. Shutdown therefore leaves it alone: the amplifier
+goes off, the filesystems go read-only, and the unit resets. Asked to stop (`TERM`), the service ended and
+came back 8 times out of 8, in about ten seconds.
 
 ## Memory
 
@@ -63,8 +70,32 @@ With them, it idled for 30 minutes on two kernels.
 
 From an SD card, wired to the pads under the rubber foot
 ([echoroot](https://gitlab.com/AndreRH/echoroot) and
-[echoroot2026](https://github.com/pzbitskiy/echoroot2026) describe them). The eMMC isn't written to.
-Without the card, the unit starts Amazon's system as before.
+[echoroot2026](https://github.com/pzbitskiy/echoroot2026) describe them). Without the card, the unit starts
+Amazon's system as before.
+
+The U-Boot on the card sets the two registers above, then loads `techo5/uimage` (kernel and device tree)
+and `techo5/initrd` and starts them, with nobody at the serial console. It takes 41 seconds from reset to
+the daemon. Two things it needs:
+
+- It refuses writes to the eMMC. Amazon's U-Boot keeps status values there.
+- It hands the watchdog over with 60 seconds on it. The kernel says nothing and feeds nothing for its first
+  12 seconds, and U-Boot's own 10 would reset it in a loop. The watchdog's registers are slow, so each write
+  has to be waited for, or the last one is lost.
+
+## The image
+
+`build-dot-rootfs.py --board doppler` builds the root filesystem, with `init-doppler` as the ramdisk's init
+and `rootfs-doppler/` over the common files. Userdata and both slots are in one ext4 file on the card,
+`techo5/data.img`, and updates go through `slotctl` as on the Dots: a slot that failed its trials was
+marked bad and the unit went back to the other one by itself. `init-doppler` makes the whole eMMC read-only before
+anything else.
+
+What the build takes from `build/doppler/` and this repository doesn't have: the kernel's `ath6kl` modules,
+TI's DSPLink and three small modules for the current kernel, a tool that sets up the codecs, a stand-in for
+`libasound`, and a busybox with `devmem`. The kernel, its device tree and the U-Boot aren't here either.
+
+Wi-Fi power save is off in this image (`/etc/techo5/wifi-no-powersave`). With it on, the radio answered 605
+to 683 ms late and lost one packet in ten; with it off, 13 ms and none.
 
 ## The first unit
 
@@ -77,12 +108,16 @@ Without the card, the unit starts Amazon's system as before.
       other sentences. The model alone takes 4 of the 8 clips; two of those were missed through the air.
 - [x] The mute cuts the microphones when the daemon sets it: noise in the room goes from a peak of 75 to 15,
       the noise floor, and back.
-- [x] The daemon runs and listens, in 44 MB at most, with about 87 MB left free.
-- [x] Wi-Fi scans on 2.4 and 5 GHz.
+- [x] The daemon runs and listens, in 44 MB at most, with 143 MB left free in the image.
+- [x] Wi-Fi joins a WPA2 network on 5 GHz: 14 to 25 Mbit/s to the unit in three runs, 8.4 from it in one.
+      It isn't using 802.11n yet.
+- [x] Home Assistant adds it as an ESPHome device, over the encrypted connection.
+- [x] A whole voice turn: 3 of 4 synthetic voices asking for the time, from a speaker, got the answer.
+- [x] It starts from the card by itself after a reset, and 8 of 8 restarts went without a kernel fault.
 - [x] Bluetooth attaches over UART3 (`hciattach` with `ath3k`). Low energy scans fail so far: the chip says
       it is Bluetooth 3.0.
-- [ ] Joining a Wi-Fi network, Home Assistant, a voice turn.
+- [ ] A start after a power cut, with nothing connected but the card.
 - [ ] The ring: which LED is which, and which way round they run.
 - [ ] The buttons and the volume ring, on the unit.
 - [ ] The echo canceller. The DSP's own takes little out, and the CPU has no room for the daemon's.
-- [ ] Bluetooth audio and low energy, the sign-in hotspot, an image and an installer.
+- [ ] Bluetooth audio and low energy, the sign-in hotspot, an installer.
