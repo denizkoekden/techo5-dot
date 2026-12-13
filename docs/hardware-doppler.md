@@ -144,7 +144,7 @@ changes to `ath6kl`:
   drops every frame addressed to that station: a phone gets its address, which is broadcast, and no page.
   On an open network a station is now always authorized.
 
-I've set up one unit this way with one phone, with the button press sent to the kernel over the serial console.
+I've set up one unit this way, with one phone.
 
 ## Memory
 
