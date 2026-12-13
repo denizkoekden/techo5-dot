@@ -520,6 +520,8 @@ pads under the rubber foot, straight into a computer port rather than a hub) and
   unlock and USB.
 - [docs/hardware-donut.md](docs/hardware-donut.md): the Echo Dot 3rd gen: its board, partitions,
   boot image, Wi-Fi, audio and Bluetooth modules.
+- [docs/hardware-doppler.md](docs/hardware-doppler.md): the Echo 1st gen, in development: its board, the
+  DSP its sound goes through, and what works on the first unit.
 - [docs/hardware-cupcake.md](docs/hardware-cupcake.md): the Echo Input: what it shares with the Echo
   Dot 3rd gen, what differs, and what is still to be checked on a unit.
 - [docs/hardware-cannoli.md](docs/hardware-cannoli.md): the Echo Dot 5th gen: its board, why it is
