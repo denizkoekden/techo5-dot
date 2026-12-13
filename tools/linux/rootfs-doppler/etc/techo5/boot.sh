@@ -212,8 +212,7 @@ if [ -n "$SYSTEM" ]; then
 	echo "$SYSTEM" > /run/techo5/stock
 	echo -n /run/firmware > /sys/module/firmware_class/parameters/path
 	# board_mac: the address just written, not the placeholder in the chip's own memory.
-	# force_ht: 802.11n, which the driver leaves off as the firmware does not list what it can do.
-	$BB insmod $MODS/ath6kl_core.ko board_mac=1 force_ht=1 && $BB insmod $MODS/ath6kl_sdio.ko
+	$BB insmod $MODS/ath6kl_core.ko board_mac=1 && $BB insmod $MODS/ath6kl_sdio.ko
 	i=0
 	while [ $i -lt 30 ] && [ ! -e /sys/class/net/wlan0 ]; do $BB sleep 1; i=$((i + 1)); done
 	say "wlan0 $([ -e /sys/class/net/wlan0 ] && echo up || echo missing) after ${i}s"
