@@ -1,13 +1,13 @@
 # Echo 1st gen (2014) — `doppler`
 
-> **In development, on one unit.** It starts from an SD card into a TECHO5 image and answers as a Home
-> Assistant voice satellite. There is no installer, and the image needs parts that aren't in this
-> repository ([The image](#the-image)). Nothing here writes to the unit's eMMC. [The first
-> unit](#the-first-unit) has what was measured and what is open.
+> **In development, on one unit.** It starts from an SD card, or from its own eMMC, into a TECHO5 image and
+> answers as a Home Assistant voice satellite. There is no installer, and the image needs parts that aren't
+> in this repository ([The image](#the-image)). [The first unit](#the-first-unit) has what was measured and
+> what is open.
 
 The Echo 1st gen shares nothing with the MediaTek Echos. It is an OMAP3: one Cortex-A8 core, 256 MB of
 RAM, and a DSP that the microphones and the speaker hang off. TECHO5 runs on it with a mainline kernel
-started from an SD card, and with a daemon build of its own (`-tags dot,doppler`).
+and with a daemon build of its own (`-tags dot,doppler`).
 
 ## Identity
 
@@ -128,8 +128,9 @@ The radio uses 802.11n, although `ath6kl` doesn't list it for this chip: the dri
 Bluetooth is an AR3002 on UART3, attached with `hciattach` (`ath3k`). With the configuration in Fire OS it has
 no low energy. linux-firmware's `ar3k/1020201` files give it Bluetooth 4.0 with low energy.
 
-This firmware offers the driver one interface, so an access point can't run beside the link (`iw` gets "Not a
-supported interface type") and there is no sign-in hotspot. Wi-Fi setup is
+There is no sign-in hotspot. This firmware offers the driver one interface, so an access point can't run beside the
+link (`iw` gets "Not a supported interface type"). In place of the link, which is all a first setup needs, an access point
+starts without an error, but a phone didn't see its network. I haven't found out why. Wi-Fi setup is
 Improv over Bluetooth: with no network, the unit offers it 45 seconds after the daemon starts, and a press
 of the action button lets a phone in. Holding the mute button for it, as on the Dots, doesn't work here: the kernel
 only sees the state of the latch.
@@ -148,27 +149,56 @@ With them, it idled for 30 minutes on two kernels.
 
 ## Boot
 
-From an SD card, wired to the pads under the rubber foot
+### From an SD card
+
+Wired to the pads under the rubber foot
 ([echoroot](https://gitlab.com/AndreRH/echoroot) and
-[echoroot2026](https://github.com/pzbitskiy/echoroot2026) describe them). Without the card, the unit starts
-Amazon's system as before.
+[echoroot2026](https://github.com/pzbitskiy/echoroot2026) describe them). The ROM tries the card first, so the card always wins and stays the way back in.
 
 The U-Boot on the card sets the two registers above, then loads `techo5/uimage` (kernel and device tree)
 and `techo5/initrd` and starts them, with nobody at the serial console. It takes 41 seconds from reset to
 the daemon. Two things it needs:
 
-- It refuses writes to the eMMC. Amazon's U-Boot keeps status values there.
+- It refuses writes to the eMMC. Amazon's U-Boot keeps status values there, and rewrites them at every start.
 - It hands the watchdog over with 60 seconds on it. The kernel says nothing and feeds nothing for its first
   12 seconds, and U-Boot's own 10 would reset it in a loop. The watchdog's registers are slow, so each write
   has to be waited for, or the last one is lost.
+
+### From the eMMC
+
+Fire OS has two system partitions and runs from one of them. On this unit that was `main-B`, and `main-A` was
+empty, so TECHO5 went there:
+
+1. Amazon's loaders start as always. Their U-Boot reads `bootmode` from `boot.idme` in the `idme` partition and
+   starts `/boot/uImage` from the partition it names. It checks no signature.
+2. On `main-A` that file is a second U-Boot, wrapped as a kernel. It loads `/boot/kernel` and `/boot/initrd` from there, or
+   stops at its prompt for a key on the serial console.
+3. The kernel's command line has `techo5.disk=main-A`. With it, userdata and both slots are on `main-A`, whether a card is in
+   or not. Every other partition and the boot areas stay read-only, and the node of the whole disk is removed.
+
+`main-B` has to stay: the Wi-Fi firmware and the DSP's audio service come from it at each boot.
+
+Things to know before doing this:
+
+- `main-A` keeps the file system it came with. A new one from a current `mke2fs` has features that Amazon's U-Boot, from 2010,
+  probably can't read.
+- `knowngood` has to be `main-A` too. While it differs from `bootmode`, the U-Boot counts `otaretrycount` down at
+  every start, working or not, and then goes back to the other partition.
+- `boot.idme` is one sector: a 16-byte header with a CRC-32, then the text. Both names have the same length, so it can be
+  replaced in place. `mfg.idme`, in the same partition, holds the unit's addresses.
+- After a reset in the middle of writes, the U-Boot still read all three files without an error (one run).
+
+With the serial console alone, the second U-Boot takes a kernel and a ramdisk over `loady` at 115200 baud. That
+took 13 minutes to the running daemon (one run). At 230400 the
+data arrives, but the console doesn't come back by itself.
 
 ## The image
 
 `build-dot-rootfs.py --board doppler` builds the root filesystem, with `init-doppler` as the ramdisk's init
 and `rootfs-doppler/` over the common files. Userdata and both slots are in one ext4 file on the card,
-`techo5/data.img`, and updates go through `slotctl` as on the Dots: a slot that failed its trials was
-marked bad and the unit went back to the other one by itself. `init-doppler` makes the whole eMMC read-only before
-anything else.
+`techo5/data.img`, or on `main-A`, and updates go through `slotctl` as on the Dots: a slot that failed its trials was
+marked bad and the unit went back to the other one by itself. `init-doppler` makes the eMMC read-only before
+anything else, all of it or all but `main-A`.
 
 What the build takes from `build/doppler/` and this repository doesn't have: the kernel's `ath6kl` modules,
 TI's DSPLink and three small modules for the current kernel, a tool that sets up the codecs, a stand-in for
@@ -205,8 +235,9 @@ to 683 ms late and lost one packet in ten; with it off, 13 ms and none.
       frames a second. With soxr's interpolation it stuttered all the way through, so this build uses `vernier`.
 - [x] Spotify Connect starts and is advertised. Nothing has been played over it yet.
 - [x] A start after a power cut: no noise from the speaker, and the unit comes up on Wi-Fi (one run, with the serial console connected).
-- [ ] The ring: which LED is which, and which way round they run.
-- [ ] The buttons and the volume ring, on the unit.
+- [x] The volume ring and its LEDs, by hand: they run the same way round, and follow the volume a phone sets.
+- [x] Bluetooth audio from an iPhone, paired and playing.
+- [ ] The action button and the mute button, by hand.
 - [x] The DSP's echo canceller works ([Sound and volume](#sound-and-volume)). The CPU has no room for the daemon's.
-- [ ] The proxy's connections (it advertises them), and Bluetooth audio.
+- [ ] The proxy's connections (it advertises them), and Bluetooth audio to another speaker.
 - [ ] An installer.
