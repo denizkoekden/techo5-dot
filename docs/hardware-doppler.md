@@ -72,7 +72,14 @@ Measured with the unit's microphones:
 - Loud bass is held back by up to 6 dB at 160, with the treble almost unchanged.
 
 The DSP's echo canceller takes 18 to 25 dB out of steady noise the unit plays at 50%, over four bands from 200 Hz to 4 kHz and
-against noise from another speaker, which it lets through. With music at 50%, both of two spoken questions got their answer.
+against noise from another speaker, which it lets through. At 30% the same sum gives 3 to 15 dB, where the room's own noise
+sets the limit. One run each. With music at 50%, both of two spoken questions got their answer, and over pink noise at 30%
+three of three.
+
+The one core is tight while a track starts: Music Assistant sends half a minute ahead, and that has to be decrypted and
+decoded. So the daemon's write loop has a thread of its own with real-time priority, and FLAC is decoded only four seconds
+ahead. Before that, the first five to eight seconds of every track had about 100 skips in them. A steady 500 Hz tone, recorded
+with the unit's own microphones for four seconds, now has no gap.
 
 ## Clocks
 
