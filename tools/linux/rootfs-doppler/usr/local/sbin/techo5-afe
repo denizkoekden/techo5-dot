@@ -59,7 +59,9 @@ fi > /dev/null 2>&1
 if [ ! -S /stock/var/run/dbus/system_bus_socket ]; then
 	stock chown messagebus:messagebus /var/run/dbus
 	stock dbus-uuidgen --ensure
-	stock dbus-daemon --system --fork
+	# Fire OS's bus under another name: techo5-bt and echod look for a dbus-daemon of the image's own.
+	stock cp /usr/bin/dbus-daemon /usr/bin/fireos-dbus
+	stock fireos-dbus --system --fork
 	stock lipc-daemon -e /usr/local/etc/lipc-daemon-events.conf -p /usr/local/etc/lipc-daemon-props.conf > /dev/null 2>&1
 	stock audioCtrl -f /AudiodCmd.shm > /dev/null 2>&1 &
 	$BB sleep 4
