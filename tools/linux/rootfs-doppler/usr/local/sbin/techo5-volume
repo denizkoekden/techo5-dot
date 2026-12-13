@@ -7,6 +7,8 @@ P=/run/techo5/volume
 while [ ! -e /run/techo5/afe-up ]; do $BB sleep 1; done
 [ -p $P ] || $BB mkfifo -m 600 $P
 exec 3<> $P
+# Ahead of echod's own work: a reply louder than the music raises the DSP as it begins, while echod decodes it.
+$BB renice -n -10 -p $$ > /dev/null
 while read -r v <&3; do
 	case $v in '' | *[!0-9]*) continue ;; esac
 	[ "$v" -le 175 ] || continue
