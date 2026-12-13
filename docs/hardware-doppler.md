@@ -21,7 +21,7 @@ started from an SD card, and with a daemon build of its own (`-tags dot,doppler`
 
 | Item | Value |
 |---|---|
-| SoC | TI DM3725, one Cortex-A8 (600 MHz under the mainline kernel) and a C64x+ DSP, a GP part: its ROM runs unsigned loaders from an SD card |
+| SoC | TI DM3725, one Cortex-A8 at 1 GHz and a C64x+ DSP at 800 MHz, the clocks Amazon's kernel runs them at ([Clocks](#clocks)),, a GP part: its ROM runs unsigned loaders from an SD card |
 | Memory | 256 MB LPDDR, of which the mainline kernel has 179 MB: the rest is the DSP's |
 | Storage | 4 GB eMMC |
 | Microphones | 7, read by the DSP |
@@ -29,7 +29,7 @@ started from an SD card, and with a daemon build of its own (`-tags dot,doppler`
 | Ring | 12 RGB LEDs on four TI LP5523, in the kernel as multicolor LEDs `q1:channel0` to `q4:channel2` |
 | Buttons | action (`gpio-keys`, 138), mute, and the volume ring, a rotary encoder (`REL_X`) |
 | Mute | a hardware latch. The kernel reports its state as `KEY_MUTE`; software switches it over outputs of two of the LP5523 |
-| Wi-Fi / Bluetooth | Qualcomm QCA6234: `ath6kl` on SDIO (AR6004 hw3.0), with the firmware and calibration data of the unit's own Fire OS. That data gives every unit the same placeholder address, so the daemon makes its own from the eMMC's CID; `wlan0` still goes out with the placeholder, which `ath6kl` can't change |
+| Wi-Fi / Bluetooth | Qualcomm QCA6234: `ath6kl` on SDIO (AR6004 hw3.0), with the firmware and calibration data of the unit's own Fire OS. Both radios get their factory addresses from the `idme` partition ([Wi-Fi and Bluetooth](#wi-fi-and-bluetooth)) |
 
 ## The DSP
 
@@ -45,14 +45,41 @@ The kernel side is TI's DSPLink (GPL) ported to the current kernel. What the dae
 - `/run/techo5/speaker`, a FIFO with a reader on it that hands the sound to the service's queue. The queue
   is cut to 96 ms, from the half a second Amazon's system keeps, so that a wake word isn't answered late.
 
-The DSP has to run at 660 MHz. At the 520 MHz the first stage loader leaves it at, it drops
-microphone frames whenever the speaker plays. Amazon's own kernel runs it at 800 MHz and the CPU at
-1 GHz, read from the PLL registers with that kernel running; neither has been tried here.
+At the 520 MHz the first stage loader leaves it at, the DSP drops microphone frames whenever the speaker
+plays. `techo5-afe` sets it to Amazon's 800 MHz.
 
 Amazon's service must not be killed while the DSP runs. With its link closed, the DSP's next access to
 memory is a bus error, and that can panic the kernel. Shutdown therefore leaves it alone: the amplifier
 goes off, the filesystems go read-only, and the unit resets. Asked to stop (`TERM`), the service ended and
 came back 8 times out of 8, in about ten seconds.
+
+## Clocks
+
+Read from the PLL registers with Amazon's kernel running: 1000 MHz for the CPU and 800 MHz for the DSP, with
+VDD1 at 1.35 V and the chip's speed bin fused for it. The image runs the same. VDD1 stays at 1.35 V at every
+clock, as both cores hang off it.
+
+The kernel reads 78 to 80 °C at the die in normal use and 84 to 86 °C after 7 minutes of full CPU load. The kernel lowers the CPU's clock from 85 °C on (800, then 600 MHz) and shuts down at 90 °C. In the
+load test it held the temperature there, and nothing shut down.
+
+## Wi-Fi and Bluetooth
+
+The calibration data in Fire OS and the radio's own memory both carry a placeholder address, the same on
+every unit. The unit's own are in the eMMC's `idme` partition. At each boot `boot.sh` writes the Wi-Fi one into the copy of
+the calibration data it loads, and a module parameter (`board_mac`) has the chip take that in place of its
+own, as Amazon's driver does. `techo5-bt-attach` sets the Bluetooth one.
+
+`ath6kl` leaves 802.11n off on this chip, because its firmware comes without a list of what it can do. A second
+module parameter (`force_ht`) turns it on. To a server on the same network that made 25 Mbit/s of 22; the
+CPU is the limit by then.
+
+Bluetooth is an AR3002 on UART3, attached with `hciattach` (`ath3k`). With the configuration in Fire OS it has
+no low energy. linux-firmware's `ar3k/1020201` files give it Bluetooth 4.0 with low energy.
+
+The driver takes no second interface beside the link, so there is no sign-in hotspot. Wi-Fi setup is
+Improv over Bluetooth: with no network, the unit offers it 45 seconds after the daemon starts, and a press
+of the action button lets a phone in. Holding the mute button for it, as on the Dots, doesn't work here: the kernel
+only sees the state of the latch.
 
 ## Memory
 
@@ -92,7 +119,11 @@ anything else.
 
 What the build takes from `build/doppler/` and this repository doesn't have: the kernel's `ath6kl` modules,
 TI's DSPLink and three small modules for the current kernel, a tool that sets up the codecs, a stand-in for
-`libasound`, and a busybox with `devmem`. The kernel, its device tree and the U-Boot aren't here either.
+`libasound`, and a busybox with `devmem`. From elsewhere it also takes `hciattach` (Alpine's
+`bluez-deprecated`) and `PS_ASIC.pst` and `RamPatch.txt` (linux-firmware, `ar3k/1020201`). The kernel, its device tree and the U-Boot aren't here either.
+
+AirPlay 2 needs binaries built for the Cortex-A8: `ARM_CPU=cortex_a8` for TECHO5's `build-shairport-sync.sh`.
+The ones in the Dots' release are for the Cortex-A53 and use instructions this CPU doesn't have.
 
 Wi-Fi power save is off in this image (`/etc/techo5/wifi-no-powersave`). With it on, the radio answered 605
 to 683 ms late and lost one packet in ten; with it off, 13 ms and none.
@@ -110,14 +141,19 @@ to 683 ms late and lost one packet in ten; with it off, 13 ms and none.
       the noise floor, and back.
 - [x] The daemon runs and listens, in 44 MB at most, with 143 MB left free in the image.
 - [x] Wi-Fi joins a WPA2 network on 5 GHz: 14 to 25 Mbit/s to the unit in three runs, 8.4 from it in one.
-      It isn't using 802.11n yet.
+      With 802.11n on, 20 to 25 to the unit in six runs.
 - [x] Home Assistant adds it as an ESPHome device, over the encrypted connection.
 - [x] A whole voice turn: 3 of 4 synthetic voices asking for the time, from a speaker, got the answer.
 - [x] It starts from the card by itself after a reset, and 8 of 8 restarts went without a kernel fault.
-- [x] Bluetooth attaches over UART3 (`hciattach` with `ath3k`). Low energy scans fail so far: the chip says
-      it is Bluetooth 3.0.
+- [x] The Bluetooth proxy: Home Assistant lists the unit as a scanner and gets about 30 devices from it.
+- [x] Wi-Fi setup over Bluetooth is offered with no network, and the action button allows it (the press was
+      injected, and no phone has joined it yet).
+- [x] AirPlay 2 from Music Assistant, 90 seconds without a gap, with about 10 % of the CPU left. With soxr's
+      interpolation it stuttered all the way through, so this build uses `vernier`.
+- [x] Spotify Connect starts and is advertised. Nothing has been played over it yet.
 - [ ] A start after a power cut, with nothing connected but the card.
 - [ ] The ring: which LED is which, and which way round they run.
 - [ ] The buttons and the volume ring, on the unit.
 - [ ] The echo canceller. The DSP's own takes little out, and the CPU has no room for the daemon's.
-- [ ] Bluetooth audio and low energy, the sign-in hotspot, an installer.
+- [ ] The proxy's connections (it advertises them), and Bluetooth audio.
+- [ ] An installer.
