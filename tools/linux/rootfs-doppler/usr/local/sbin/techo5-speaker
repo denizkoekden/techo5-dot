@@ -1,8 +1,10 @@
 #!/bin/busybox.static sh
 # The pipe echod plays into, read into the DSP service's queue, respawned by init. The reader ends when
-# echod closes the pipe; the next one waits for it to open again.
+# echod closes the pipe; the next one waits for it to open again. It has the same real-time priority as
+# echod's write loop: behind everything else on the one core it left the queue dry as the volume ring turned.
 BB=/bin/busybox.static
+RT="/usr/lib/techo5/doppler/busybox chrt -f 1"
 P=/run/techo5/speaker
 while [ ! -e /run/techo5/afe-up ]; do $BB sleep 1; done
 [ -p $P ] || $BB mkfifo -m 600 $P
-exec $BB env -i PATH=/bin:/usr/bin $BB chroot /stock /usr/local/bin/shmq_tool -m 3 -S /QSpeakerIn.shm -w 4608 -i /proc/self/fd/0 < $P > /dev/null 2>&1
+exec $RT $BB env -i PATH=/bin:/usr/bin $BB chroot /stock /usr/local/bin/shmq_tool -m 3 -S /QSpeakerIn.shm -w 4608 -i /proc/self/fd/0 < $P > /dev/null 2>&1

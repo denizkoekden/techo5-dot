@@ -61,8 +61,9 @@ limiter at -6 dBFS. `techo5-afe` loads it with the coefficients from Amazon's ke
 haven't compared them with the registers of a running Fire OS.
 
 The volume is Fire OS's own too. Its table turns a percentage into 0 to 175 in half-dB steps, 127 being 0 dB and 175
-+24 dB, and its audio service gives that to the DAC and to the DSP. The daemon writes the value to `/run/techo5/volume`,
-`techo5-volume` passes it on, and the daemon scales only what has to be quieter than the rest, such as a reply under music. 30%
++24 dB, and its audio service gives that to the DAC and to the DSP. The daemon calls the service on Fire OS's own
+D-Bus (`setrawVolumeInt`), in steps of 3 dB every 20 ms, and leaves the last value in `/run/techo5/volume.last` for
+`techo5-afe`. It scales only what has to be quieter than the rest, such as a reply under music. 30%
 gives 99, 50% gives 125.
 
 Measured with the unit's microphones:
@@ -75,6 +76,10 @@ The DSP's echo canceller takes 18 to 25 dB out of steady noise the unit plays at
 against noise from another speaker, which it lets through. At 30% the same sum gives 3 to 15 dB, where the room's own noise
 sets the limit. One run each. With music at 50%, both of two spoken questions got their answer, and over pink noise at 30%
 three of three.
+
+Turning the ring while a phone plays used to drain the 96 ms in front of the DSP to 4 ms, which crackled. `shmq_tool` now has
+the same real-time priority as the daemon's write loop. Of about 650 readings
+in a run of 96 steps, 8 to 70 were under 10 ms before, and one at most in the five runs since.
 
 The one core is tight while a track starts: Music Assistant sends half a minute ahead, and that has to be decrypted and
 decoded. So the daemon's write loop has a thread of its own with real-time priority, and FLAC is decoded only four seconds
