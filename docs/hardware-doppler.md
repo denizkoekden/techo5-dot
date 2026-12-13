@@ -71,7 +71,8 @@ Measured with the unit's microphones:
 - At 160 it lifts the sound by about 0.5 dB, and at 175 by 2 to 2.4 dB from 150 Hz up.
 - Loud bass is held back by up to 6 dB at 160, with the treble almost unchanged.
 
-With music at 50% the echo canceller in the DSP takes it down by about 28 dB, and both of two spoken questions got their answer.
+The DSP's echo canceller takes 18 to 25 dB out of steady noise the unit plays at 50%, over four bands from 200 Hz to 4 kHz and
+against noise from another speaker, which it lets through. With music at 50%, both of two spoken questions got their answer.
 
 ## Clocks
 
@@ -176,6 +177,6 @@ to 683 ms late and lost one packet in ten; with it off, 13 ms and none.
 - [ ] A start after a power cut, with nothing connected but the card.
 - [ ] The ring: which LED is which, and which way round they run.
 - [ ] The buttons and the volume ring, on the unit.
-- [ ] The echo canceller. The DSP's own takes little out, and the CPU has no room for the daemon's.
+- [x] The DSP's echo canceller works ([Sound and volume](#sound-and-volume)). The CPU has no room for the daemon's.
 - [ ] The proxy's connections (it advertises them), and Bluetooth audio.
 - [ ] An installer.
