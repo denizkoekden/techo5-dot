@@ -1,0 +1,89 @@
+#!/bin/busybox.static sh
+# techo5-afe: the Echo 1st gen's sound, respawned by init. The microphones and the speaker belong to the
+# SoC's DSP, and what talks to the DSP is Amazon's audioproxyd with the firmware it loads. Neither is in
+# this image: they run from the unit's own Fire OS system partition, mounted read-only under a layer in
+# RAM, in a chroot at /stock. echod reads the microphones from /dev/shm/BMicsOut.shm and plays into
+# /run/techo5/speaker (techo5-speaker).
+BB=/bin/busybox.static
+LIB=/usr/lib/techo5/doppler
+MODS=/usr/lib/techo5/modules
+X=/usr/local/bin
+say() { echo "techo5-afe: $*" > /dev/kmsg; }
+stock() { $BB env -i PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin $BB chroot /stock "$@"; }
+reg() { $LIB/busybox devmem "$@"; }
+
+while [ ! -e /run/techo5/stock ]; do $BB sleep 2; done
+SYSTEM=$($BB cat /run/techo5/stock)
+$BB rm -f /run/techo5/afe-up
+
+if ! $BB grep -q ' /stock ' /proc/mounts; then
+	[ "$($BB blockdev --getro "$SYSTEM")" = 1 ] || { say "$SYSTEM is writable; not touching it"; exec $BB sleep 3600; }
+	$BB mkdir -p /android /stock /run/stock
+	$BB grep -q ' /android ' /proc/mounts || $BB mount -t ext4 -o ro,noload "$SYSTEM" /android ||
+		{ say "Fire OS's system partition would not mount"; exec $BB sleep 60; }
+	$BB mount -t tmpfs -o mode=0755,size=24m tmpfs /run/stock
+	$BB mkdir -p /run/stock/up /run/stock/work
+	$BB mount -t overlay -o lowerdir=/android,upperdir=/run/stock/up,workdir=/run/stock/work overlay /stock ||
+		{ say "no overlay"; exec $BB sleep 60; }
+	for m in dev proc sys; do $BB mount --rbind /$m /stock/$m; done
+	$BB mkdir -p /stock/var/run/dbus /stock/var/local/system /stock/var/volatile/tmp /stock/mnt/volatile/tmp
+	$BB cp $LIB/alsaleer.so /stock/usr/lib/
+fi
+[ -S /dev/log ] || $BB syslogd -C128 2>/dev/null || $LIB/busybox syslogd -C128
+
+# The modules afresh each time: the DSP is started from reset, whatever the last run left.
+for m in lpm_omap3530 dsplinkk cmemk; do $BB rmmod $m 2>/dev/null; done
+$BB insmod $MODS/cmemk.ko phys_start=0x8D800000 phys_end=0x8DA00000 allowOverlap=1 useHeapIfPoolUnavailable=1 &&
+	$BB insmod $MODS/dsplinkk.ko && $BB insmod $MODS/lpm_omap3530.ko || { say "the DSP's modules did not load"; exec $BB sleep 60; }
+$BB grep -q '^stockabi' /proc/modules || $BB insmod $MODS/stockabi.ko
+
+if [ ! -e /dev/shm/BMicsOut.shm ]; then
+	# The sizes of Fire OS's own audio-shm-main.conf, but a speaker queue of 96 ms in place of 496.
+	for a in QSpeakerIn:18432 QEarconIn:16000 AudiodCmd:3000; do
+		stock shmq_tool -m 0 -S /${a%:*}.shm -n ${a#*:}
+	done
+	for a in BMicsOut:1048575 BPhoneMic:16000 BRemoteMic:16000 BVoIPMic:16000; do
+		stock shmbuf_tool -m 0 -S /${a%:*}.shm -n ${a#*:}
+	done
+	stock shmbuf_tool -m 0 -S /BPlaybackAvgPower.shm -s 4 -n 50
+	stock shmbuf_tool -m 0 -S /BTraitReport.shm -s 24 -n 128
+	stock shmbuf_tool -m 0 -S /BAsrMetadata.shm -s 1 -n 131072
+fi > /dev/null 2>&1
+if [ ! -S /stock/var/run/dbus/system_bus_socket ]; then
+	stock chown messagebus:messagebus /var/run/dbus
+	stock dbus-uuidgen --ensure
+	stock dbus-daemon --system --fork
+	stock lipc-daemon -e /usr/local/etc/lipc-daemon-events.conf -p /usr/local/etc/lipc-daemon-props.conf > /dev/null 2>&1
+	stock audioCtrl -f /AudiodCmd.shm > /dev/null 2>&1 &
+	$BB sleep 4
+fi
+
+# The codecs give the DSP's serial ports their clocks, which Amazon's ALSA driver sets up on its kernel.
+[ -e /sys/bus/i2c/drivers/tlv320aic32x4/2-0018 ] && echo 2-0018 > /sys/bus/i2c/drivers/tlv320aic32x4/unbind
+reg 0x48002274 32 $(($(reg 0x48002274) | 0x18)) # McBSP1 receives on CLKX and FSX
+
+# The DSP's clock, DPLL2, at 660 MHz from 19.2 MHz, only while the DSP is in reset.
+if [ $(($(reg 0x48306050) & 7)) = 7 ]; then
+	c=$(($(reg 0x48004004) & ~7))
+	reg 0x48004004 32 $((c | 5))
+	i=0; while [ $(($(reg 0x48004024) & 1)) = 1 ] && [ $i -lt 20 ]; do $BB usleep 10000; i=$((i + 1)); done
+	reg 0x48004040 32 $((($(reg 0x48004040) & ~0x7ff7f) | 550 << 8 | 15))
+	reg 0x48004044 32 1
+	reg 0x48004004 32 $((c | 7))
+	i=0; while [ $(($(reg 0x48004024) & 1)) = 0 ] && [ $i -lt 20 ]; do $BB usleep 10000; i=$((i + 1)); done
+else
+	say "the DSP is not in reset; its clock stays"
+fi
+$LIB/codec an > /dev/null || { say "the codecs did not answer"; exec $BB sleep 60; }
+
+(
+	i=0
+	while [ $i -lt 30 ] && ! $BB pidof audioproxyd > /dev/null; do $BB sleep 1; i=$((i + 1)); done
+	$BB sleep 8
+	reg 0x49056094 32 0x2 # the amplifier, gpio 129
+	$BB touch /run/techo5/afe-up
+	say "up, DSP at $((19200 * (($(reg 0x48004040) >> 8) & 0x7ff) / (($(reg 0x48004040) & 0x7f) + 1) / 1000)) MHz"
+) &
+exec $BB env -i PATH=/usr/local/bin:/usr/bin:/bin $BB chroot /stock /usr/bin/env LD_PRELOAD=/usr/lib/alsaleer.so \
+	/usr/local/bin/audioproxyd -s2 -c2 -i /QSpeakerIn.shm -i /QEarconIn.shm \
+	-o /BMicsOut.shm -o /BPhoneMic.shm -o /BVoIPMic.shm -t /BTraitReport.shm -r /BPlaybackAvgPower.shm > /dev/null 2>&1

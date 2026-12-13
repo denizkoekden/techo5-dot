@@ -67,6 +67,12 @@ BOARD_PACKAGE_DIRS = {'dot': HOTSPOT_DIRS, 'donut': HOTSPOT_DIRS + (('donut', 'a
                       'brownie': (('brownie', 'apks-brownie-dot'),)}
 
 
+# What the Echo 1st gen's image (--board doppler) takes from --doppler: the modules of its own mainline kernel,
+# for the Wi-Fi and the DSP, and what techo5-afe sets the codecs and the DSP's clock with.
+DOPPLER_MODULES = ('ath6kl_core.ko', 'ath6kl_sdio.ko', 'cmemk.ko', 'dsplinkk.ko', 'lpm_omap3530.ko', 'stockabi.ko')
+DOPPLER_TOOLS = ('busybox', 'codec', 'alsaleer.so')
+
+
 def package_dirs(board):
     """The package lists and their folders a board's image is built from: everyone's, then its own."""
     return PACKAGE_DIRS + BOARD_PACKAGE_DIRS.get(board, ())
@@ -100,14 +106,17 @@ def main():
     j = os.path.join
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--daemon', required=True, help='echod built with -tags dot (-tags dot,donut for the Dot 3)')
-    ap.add_argument('--board', choices=('dot', 'donut', 'cannoli', 'brownie'), default='dot',
+    ap.add_argument('--board', choices=('dot', 'donut', 'cannoli', 'brownie', 'doppler'), default='dot',
                     help='dot: the Echo Dot 2nd gen (biscuit, radar); donut: the Echo Dot 3rd gen and the Echo Input; '
-                         'cannoli: the Echo Dot 5th gen; brownie: the Echo Dot 4th gen')
+                         'cannoli: the Echo Dot 5th gen; brownie: the Echo Dot 4th gen; doppler: the Echo 1st gen')
     ap.add_argument('--wpa-supplicant', default=j(REPO, 'build', 'wpa_supplicant', 'wpa_supplicant'),
                     help="with --board donut or cannoli: build-wpa-supplicant.sh's")
     ap.add_argument('--bt-modules', default=j(REPO, 'build', 'bt-modules'),
                     help="with --board donut: build-bt-modules.sh's cmac.ko, bluetooth.ko and hci_vhci.ko; "
                          "with --board cannoli the default is build/cannoli-bt-modules, build-cannoli-bt-modules.sh's")
+    ap.add_argument('--doppler', default=j(REPO, 'build', 'doppler'),
+                    help="with --board doppler: the folder of its kernel's modules and the tools techo5-afe needs "
+                         "(DOPPLER_MODULES, DOPPLER_TOOLS)")
     ap.add_argument('--release', required=True, help='the version this root filesystem is, e.g. v0.6.0')
     ap.add_argument('--wmtup', default=j(REPO, 'bin', 'wmtup'))
     ap.add_argument('--ubiblock', default=j(REPO, 'bin', 'ubiblock'),
@@ -128,6 +137,10 @@ def main():
     a = ap.parse_args()
 
     donut = a.board == 'donut'
+    # The Echo 1st gen: echod built with -tags dot,doppler, Alpine's wpa_supplicant (its driver is mainline's
+    # ath6kl) and no btbridge (its Bluetooth is a plain UART).
+    doppler = a.board == 'doppler'
+    doppler_files = [j(a.doppler, f) for f in DOPPLER_MODULES + DOPPLER_TOOLS] if doppler else []
     # The Echo Dot 4th gen (brownie) is built as the Echo Dot 5th gen is, with its own overlay
     # (rootfs-brownie), echod built with -tags dot,cannoli,brownie, no system_a adoption (so no
     # ubiblock), and Bluetooth only once a stack built for its 4.9 kernel is given (--bt-modules
@@ -152,18 +165,22 @@ def main():
             with open(order_file) as f:
                 order = [l.strip() for l in f if l.strip()]
             modules = [j(a.bt_modules, m + '.ko') for m in order] + [order_file]
+    elif doppler:
+        modules = []
     else:
         modules = [j(a.bt_modules, m + '.ko') for m in ('cmac', 'bluetooth', 'hci_vhci')]
-    bluealsa = [] if cannoli and not os.path.exists(a.bluealsa) else [a.bluealsa]
+    bluealsa = [] if (cannoli or doppler) and not os.path.exists(a.bluealsa) else [a.bluealsa]
     if not bluealsa:
         print("no %s: Alpine's bluez-alsa 4.3.1 goes in (build-bluealsa.sh has the AAC fix)" % a.bluealsa)
-    needs = [a.daemon, a.btbridge, busybox] + bluealsa + ([a.wpa_supplicant] + modules if donut or cannoli else [a.wmtup])
+    needs = [a.daemon, busybox] + bluealsa + ([] if doppler else [a.btbridge])
+    needs += doppler_files if doppler else [a.wpa_supplicant] + modules if donut or cannoli else [a.wmtup]
     if cannoli and not brownie:
         needs.append(a.ubiblock)
     for f in needs:
         if not os.path.exists(f):
             sys.exit('missing %s (docs/building.md says how to fetch or build it)' % f)
-    print('btbridge: %s' % btbridge_text(a.btbridge))
+    if not doppler:
+        print('btbridge: %s' % btbridge_text(a.btbridge))
     # The wake word models every unit offers: boot.sh adds any a unit is missing.
     models = [m for m in sorted(glob.glob(j(a.inputs, 'models', '*.tflite')) + glob.glob(j(a.inputs, 'models', '*.json')))
               if os.path.basename(m) not in ('terminator.tflite', 'terminator.json')]
@@ -188,32 +205,40 @@ def main():
         commit = 'unknown'
     overlay = j(HERE, 'rootfs')
     tmp = None
-    if donut or cannoli:
+    if donut or cannoli or doppler:
         # One overlay: the Dot 2's, with the board's own files over it.
         tmp = tempfile.mkdtemp()
         overlay = j(tmp, 'overlay')
         shutil.copytree(j(HERE, 'rootfs'), overlay, symlinks=True)
         shutil.copytree(j(HERE, 'rootfs-' + a.board), overlay, symlinks=True, dirs_exist_ok=True)
-        if cannoli:
-            # The Dot 2's way back is TWRP in recovery; the Dot 5's is a reboot (to-fireos).
+        if cannoli or doppler:
+            # The Dot 2's way back is TWRP in recovery; the Dot 5's is a reboot (to-fireos), the Echo 1st
+            # gen's a boot without the card.
             os.remove(j(overlay, 'usr', 'local', 'sbin', 'to-twrp'))
     cmd = [sys.executable, j(HERE, 'mkrootfs.py'), '--rootfs', alpine[0]]
     for _, d in package_dirs(a.board):
         cmd += ['--apkdir', j(a.inputs, d)]
     cmd += ['--add', busybox + '=/bin/busybox.static',
-            '--add', a.daemon + '=/usr/local/bin/echod', '--add', a.btbridge + '=/usr/local/bin/btbridge',
+            '--add', a.daemon + '=/usr/local/bin/echod',
             '--overlay', overlay,
             # avahi announces only what the AirPlay and Spotify Connect receivers register, not SSH.
             '--drop', 'etc/avahi/services/ssh.service', '--drop', 'etc/avahi/services/sftp-ssh.service',
             '--release', '%s %s (%s)' % ({'donut': 'techo5-donut', 'cannoli': 'techo5-cannoli',
-                                          'brownie': 'techo5-brownie'}.get(a.board, 'techo5-dot'),
+                                          'brownie': 'techo5-brownie', 'doppler': 'techo5-doppler'}.get(a.board, 'techo5-dot'),
                                          a.release, commit), '-o', a.out]
+    if not doppler:
+        cmd += ['--add', a.btbridge + '=/usr/local/bin/btbridge']
     for b in bluealsa:
         cmd += ['--add', b + '=/usr/bin/bluealsa']
     if donut or cannoli:
         cmd += ['--add', a.wpa_supplicant + '=/sbin/wpa_supplicant']
         for m in modules:
             cmd += ['--data', '%s=/usr/lib/techo5/modules/%s' % (m, os.path.basename(m))]
+    elif doppler:
+        for f in DOPPLER_MODULES:
+            cmd += ['--data', '%s=/usr/lib/techo5/modules/%s' % (j(a.doppler, f), f)]
+        for f in DOPPLER_TOOLS:
+            cmd += ['--add', '%s=/usr/lib/techo5/doppler/%s' % (j(a.doppler, f), f)]
     else:
         cmd += ['--add', a.wmtup + '=/usr/local/bin/wmtup']
     if cannoli and not brownie:
