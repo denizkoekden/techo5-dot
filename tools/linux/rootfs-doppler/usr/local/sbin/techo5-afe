@@ -12,6 +12,13 @@ say() { echo "techo5-afe: $*" > /dev/kmsg; }
 stock() { $BB env -i PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin $BB chroot /stock "$@"; }
 reg() { $LIB/busybox devmem "$@"; }
 
+# Shutdown (/etc/inittab): only the amplifier goes off. audioproxyd must not be stopped: once its link to the
+# DSP is closed, the DSP's next access to memory is a bus error that panics the kernel. The reset stops both.
+if [ "$1" = mute ]; then
+	reg 0x49056090 32 0x2
+	exit 0
+fi
+
 while [ ! -e /run/techo5/stock ]; do $BB sleep 2; done
 SYSTEM=$($BB cat /run/techo5/stock)
 $BB rm -f /run/techo5/afe-up

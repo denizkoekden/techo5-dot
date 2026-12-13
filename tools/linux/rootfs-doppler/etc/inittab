@@ -7,4 +7,8 @@
 ::respawn:/usr/local/sbin/techo5-logs
 ttyS0::respawn:-/bin/busybox.static sh -l
 ::ctrlaltdel:/bin/busybox.static reboot
+# init would now send everything TERM and KILL, which audioproxyd must not get (techo5-afe): reset at once
+# instead, with the filesystems already read-only. The Echo has no power-off, so nothing is lost.
+::shutdown:/usr/local/sbin/techo5-afe mute
 ::shutdown:/etc/techo5/shutdown.sh
+::shutdown:/bin/busybox.static reboot -f
