@@ -49,11 +49,29 @@ At the 520 MHz the first stage loader leaves it at, the DSP drops microphone fra
 plays. `techo5-afe` sets it to Amazon's 800 MHz.
 
 Amazon's service must not be killed while the DSP runs. With its link closed, the DSP's next access to
-memory is a bus error, and that can panic the kernel. Shutdown therefore leaves it alone: the amplifier
-goes off, the filesystems go read-only, and the unit resets. Asked to stop (`TERM`), the service ended and
+memory is a bus error, and that can panic the kernel. Shutdown therefore leaves it alone: the speaker's DAC
+fades out, the filesystems go read-only, and the unit resets. Asked to stop (`TERM`), the service ended and
 came back 8 times out of 8, in about ten seconds.
 
 ## Sound and volume
+
+The amplifier is always on: its enable line (gpio 129) switches, but mutes nothing on this board. Every change of the
+DAC's output stage is therefore heard, and the rule is to leave it alone. Before a restart `codec still` mutes the DAC
+and stops its digital side only; the output stage keeps its level through the reset. `codec an` finds it up and the
+restart is silent (one run, with a microphone next to the unit). Ramping the output down before the reset and up again
+after it popped each time, however slowly. The kernel's own driver for the DAC popped as well, and the device tree now
+leaves it out.
+
+After a power cut the output has to come up once. `codec an` turns the output stage on before the DAC's reference, and
+the output follows the reference up slowly, with a soft thump. The other way round it jumps, with a loud pop.
+
+The DAC also needs its reset line (gpio 74) pulsed after a power cut, which the kernel's driver did. Without it the DAC's
+filter memory holds random values: the registers read as their defaults, the filters don't, and the first cold start without
+the driver played noise at full level. Restarts never showed it, because the DAC keeps its memory through them.
+`codec an` therefore compares the DAC with what it loads, resets it if anything differs, and leaves it off if the filters
+still don't match. The filter memory can only be read while the DAC is powered down, and the DAC only reports that with its
+analog side up; read too early, it looked wrong after each restart and caused a reset that popped. The DAC stays muted
+until the DSP runs and the volume is set; `codec laut` then fades it in and mutes it again if its filters overflow.
 
 Playback goes through the parts Fire OS uses. The DSP sums the two channels to mono. The DAC is the crossover: the left
 channel drives the woofer and the right one the tweeter, split at 1 kHz with a high-pass at about 40 Hz, and a
@@ -186,7 +204,7 @@ to 683 ms late and lost one packet in ten; with it off, 13 ms and none.
 - [x] AirPlay 2 from Music Assistant: 7 short gaps in 13 minutes, while the wake word lost 0.1 to 5 of its 50
       frames a second. With soxr's interpolation it stuttered all the way through, so this build uses `vernier`.
 - [x] Spotify Connect starts and is advertised. Nothing has been played over it yet.
-- [ ] A start after a power cut, with nothing connected but the card.
+- [x] A start after a power cut: no noise from the speaker, and the unit comes up on Wi-Fi (one run, with the serial console connected).
 - [ ] The ring: which LED is which, and which way round they run.
 - [ ] The buttons and the volume ring, on the unit.
 - [x] The DSP's echo canceller works ([Sound and volume](#sound-and-volume)). The CPU has no room for the daemon's.

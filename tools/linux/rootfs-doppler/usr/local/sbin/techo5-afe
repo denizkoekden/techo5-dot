@@ -12,10 +12,11 @@ say() { echo "techo5-afe: $*" > /dev/kmsg; }
 stock() { $BB env -i PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin $BB chroot /stock "$@"; }
 reg() { $LIB/busybox devmem "$@"; }
 
-# Shutdown (/etc/inittab): only the amplifier goes off. audioproxyd must not be stopped: once its link to the
-# DSP is closed, the DSP's next access to memory is a bus error that panics the kernel. The reset stops both.
+# Shutdown (/etc/inittab): the DAC is muted and its digital side stopped, while its output stage stays up: that keeps
+# its level through the reset, and moving it pops. audioproxyd must not be stopped: once its link to the DSP is
+# closed, the DSP's next access to memory is a bus error that panics the kernel. The reset stops both.
 if [ "$1" = mute ]; then
-	reg 0x49056090 32 0x2
+	$LIB/codec still > /dev/null
 	exit 0
 fi
 
@@ -68,7 +69,6 @@ if [ ! -S /stock/var/run/dbus/system_bus_socket ]; then
 fi
 
 # The codecs give the DSP's serial ports their clocks, which Amazon's ALSA driver sets up on its kernel.
-[ -e /sys/bus/i2c/drivers/tlv320aic32x4/2-0018 ] && echo 2-0018 > /sys/bus/i2c/drivers/tlv320aic32x4/unbind
 reg 0x48002274 32 $(($(reg 0x48002274) | 0x18)) # McBSP1 receives on CLKX and FSX
 
 # The DSP's clock, DPLL2, at 800 MHz from 19.2 MHz as under Fire OS, only while the DSP is in reset.
@@ -83,7 +83,11 @@ if [ $(($(reg 0x48306050) & 7)) = 7 ]; then
 else
 	say "the DSP is not in reset; its clock stays"
 fi
-$LIB/codec an > /dev/null || { say "the codecs did not answer"; exec $BB sleep 60; }
+# The amplifier's enable line (gpio 129, below) mutes nothing on this board: each change of the DAC's output stage is
+# heard. After a restart it is still up and `codec an` leaves it alone. After a power cut it resets the DAC, or the
+# filters run on whatever is in their memory, which is noise at full level, and starts the output before its
+# reference, which it then follows up. The DAC stays muted until `codec laut` below has checked it.
+c=$($LIB/codec an) && say "${c%%ADC*}" || { say "the codecs did not answer"; exec $BB sleep 60; }
 
 (
 	i=0
@@ -91,6 +95,11 @@ $LIB/codec an > /dev/null || { say "the codecs did not answer"; exec $BB sleep 6
 	$BB sleep 8
 	[ -s /run/techo5/volume.last ] && stock lipc-set-prop com.doppler.audio rawVolume "$($BB cat /run/techo5/volume.last)"
 	reg 0x49056094 32 0x2 # the amplifier, gpio 129
+	i=0
+	until e=$($LIB/codec laut 2>&1); do
+		[ $i = 0 ] && say "the speaker stays muted: $e"
+		i=1; $BB sleep 10
+	done
 	$BB touch /run/techo5/afe-up
 	say "up, DSP at $((19200 * (($(reg 0x48004040) >> 8) & 0x7ff) / (($(reg 0x48004040) & 0x7f) + 1) / 1000)) MHz"
 ) &
