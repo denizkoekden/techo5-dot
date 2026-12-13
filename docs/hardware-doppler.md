@@ -60,7 +60,8 @@ VDD1 at 1.35 V and the chip's speed bin fused for it. The image runs the same. V
 clock, as both cores hang off it.
 
 The kernel reads 78 to 80 °C at the die in normal use and 84 to 86 °C after 7 minutes of full CPU load or 90 seconds of AirPlay. The kernel lowers the CPU's clock from 85 °C on (800, then 600 MHz) and shuts down at 90 °C. In the
-load test it held the temperature there, and nothing shut down.
+load test it held the temperature there, and nothing shut down. It does step in: in the first 20 minutes after a start the
+CPU spent a third of the time at 800 MHz, and during AirPlay it stayed at 600 and 800.
 
 ## Wi-Fi and Bluetooth
 
@@ -69,14 +70,15 @@ every unit. The unit's own are in the eMMC's `idme` partition. At each boot `boo
 the calibration data it loads, and a module parameter (`board_mac`) has the chip take that in place of its
 own, as Amazon's driver does. `techo5-bt-attach` sets the Bluetooth one.
 
-`ath6kl` leaves 802.11n off on this chip, because its firmware comes without a list of what it can do. A second
-module parameter (`force_ht`) turns it on. To a server on the same network that made 25 Mbit/s of 22; the
-CPU is the limit by then.
+The radio uses 802.11n, although `ath6kl` doesn't list it for this chip: the driver's statistics show rates up to
+270 Mbit/s. Under load they drop to 27 Mbit/s most of the time, with Bluetooth scanning or not, and a download gets about
+20 Mbit/s. Why isn't known.
 
 Bluetooth is an AR3002 on UART3, attached with `hciattach` (`ath3k`). With the configuration in Fire OS it has
 no low energy. linux-firmware's `ar3k/1020201` files give it Bluetooth 4.0 with low energy.
 
-The driver takes no second interface beside the link, so there is no sign-in hotspot. Wi-Fi setup is
+This firmware offers the driver one interface, so an access point can't run beside the link (`iw` gets "Not a
+supported interface type") and there is no sign-in hotspot. Wi-Fi setup is
 Improv over Bluetooth: with no network, the unit offers it 45 seconds after the daemon starts, and a press
 of the action button lets a phone in. Holding the mute button for it, as on the Dots, doesn't work here: the kernel
 only sees the state of the latch.
@@ -141,15 +143,15 @@ to 683 ms late and lost one packet in ten; with it off, 13 ms and none.
       the noise floor, and back.
 - [x] The daemon runs and listens, in 44 MB at most, with 143 MB left free in the image.
 - [x] Wi-Fi joins a WPA2 network on 5 GHz: 14 to 25 Mbit/s to the unit in three runs, 8.4 from it in one.
-      With 802.11n on, 20 to 25 to the unit in six runs.
 - [x] Home Assistant adds it as an ESPHome device, over the encrypted connection.
-- [x] A whole voice turn: 3 of 4 synthetic voices asking for the time, from a speaker, got the answer.
+- [x] A whole voice turn: with "Hey Jarvis", 6 of 6 synthetic voices asking for the time, from a speaker, got the
+      answer, with the proxy, AirPlay and Spotify on. With "Alexa" it was 2 or 3 of 6, in a home with other Echos.
 - [x] It starts from the card by itself after a reset, and 8 of 8 restarts went without a kernel fault.
 - [x] The Bluetooth proxy: Home Assistant lists the unit as a scanner and gets about 30 devices from it.
 - [x] Wi-Fi setup over Bluetooth is offered with no network, and the action button allows it (the press was
       injected, and no phone has joined it yet).
-- [x] AirPlay 2 from Music Assistant, 90 seconds without a gap, with about 10 % of the CPU left. With soxr's
-      interpolation it stuttered all the way through, so this build uses `vernier`.
+- [x] AirPlay 2 from Music Assistant: 7 short gaps in 13 minutes, while the wake word lost 0.1 to 5 of its 50
+      frames a second. With soxr's interpolation it stuttered all the way through, so this build uses `vernier`.
 - [x] Spotify Connect starts and is advertised. Nothing has been played over it yet.
 - [ ] A start after a power cut, with nothing connected but the card.
 - [ ] The ring: which LED is which, and which way round they run.
