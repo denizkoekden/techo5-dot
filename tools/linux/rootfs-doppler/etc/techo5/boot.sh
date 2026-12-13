@@ -221,6 +221,11 @@ else
 fi
 
 # --- The network: the one set with wifi-set, or the one Fire OS saved (usr/local/sbin/techo5-net).
+# With neither, a configuration with no network in it: the supplicant then runs all the same, which the
+# daemon needs to offer its setup hotspot and Improv.
+NETS=/data/techo5-linux/wpa_supplicant.conf
+[ -d /data/techo5-linux ] && [ ! -s $NETS ] && [ ! -s /data/techo5-linux/wifi.conf ] &&
+	( umask 077; printf 'ctrl_interface=/run/wpa\nupdate_config=0\n' > $NETS )
 IP=$(/usr/local/sbin/techo5-net)
 say "address ${IP:-none}"
 

@@ -63,6 +63,8 @@ associate() {
 	# A mains-powered unit gains nothing from Wi-Fi power save, and the Echo 1st gen's AR6004 pays for it
 	# with replies 0.6 s late on average and one in ten lost. Its image carries this file.
 	[ -e /etc/techo5/wifi-no-powersave ] && wpa_cli -p /run/wpa -i wlan0 set ps 0 > /dev/null 2>&1
+	# Nothing to wait for with no network saved; the supplicant stays, for the daemon to give it one.
+	grep -q '^network=' $CONF || { say "no network saved yet"; return 1; }
 	i=0
 	while [ $i -lt 45 ]; do
 		[ "$(wpa_cli -p /run/wpa status 2>/dev/null | sed -n 's/^wpa_state=//p')" = COMPLETED ] && return 0

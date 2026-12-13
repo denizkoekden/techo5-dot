@@ -128,13 +128,23 @@ The radio uses 802.11n, although `ath6kl` doesn't list it for this chip: the dri
 Bluetooth is an AR3002 on UART3, attached with `hciattach` (`ath3k`). With the configuration in Fire OS it has
 no low energy. linux-firmware's `ar3k/1020201` files give it Bluetooth 4.0 with low energy.
 
-There is no sign-in hotspot. This firmware offers the driver one interface, so an access point can't run beside the
-link (`iw` gets "Not a supported interface type"). In place of the link, which is all a first setup needs, an access point
-starts without an error, but a phone didn't see its network: the chip's count of frames sent stands still, with
-Fire OS's firmware and with Qualcomm's own 3.5.0.349-1. I haven't found out why. Wi-Fi setup is
-Improv over Bluetooth: with no network, the unit offers it 45 seconds after the daemon starts, and a press
-of the action button lets a phone in. Holding the mute button for it, as on the Dots, doesn't work here: the kernel
-only sees the state of the latch.
+Wi-Fi setup is a hotspot of the unit's own, or Improv over Bluetooth. With no network, the unit offers both 45
+seconds after the daemon starts. A phone that joins "Setup" and the unit's name gets a page with the networks
+around, and a press of the action button allows the one it sends. Holding the mute button to start a setup, as on
+the Dots, doesn't work here: the kernel only sees the state of the latch.
+
+This firmware offers the driver one interface (`iw` gets "Not a supported interface type" for a second), so the
+hotspot takes the place of the link, and there is no sign-in hotspot, which needs both. The access point needs two
+changes to `ath6kl`:
+
+- hostapd deauthenticates everyone when it starts. The driver hands that broadcast to the chip, which then takes its
+  own access point down without saying so: everything looks started, and nothing is sent. The stations are now
+  deauthenticated one by one.
+- On an open network hostapd clears a new station's "authorized" flag and doesn't set it again. The chip then
+  drops every frame addressed to that station: a phone gets its address, which is broadcast, and no page.
+  On an open network a station is now always authorized.
+
+I've set up one unit this way with one phone, with the button press sent to the kernel over the serial console.
 
 ## Memory
 
