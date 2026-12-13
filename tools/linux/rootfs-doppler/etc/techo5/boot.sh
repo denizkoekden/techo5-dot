@@ -2,9 +2,9 @@
 # Bring the Echo 1st gen (doppler) up, once, from a rootfs slot. Run by busybox init as its sysinit.
 #
 # The Dot 3's boot.sh (rootfs-donut) with the Echo 1st gen's board in place of it. Userdata and the store on
-# it are on the SD card (lib/techo5-doppler.sh). The eMMC is only read: before anything else it is made
-# read-only, and the Wi-Fi firmware and the DSP's audio service are taken from Fire OS's system partition
-# at every boot, so nothing of Amazon's is kept on the card either.
+# it are on the SD card or on the eMMC's main-A partition (lib/techo5-doppler.sh). The rest of the eMMC is
+# only read: before anything else it is made read-only, and the Wi-Fi firmware and the DSP's audio service are
+# taken from Fire OS's system partition at every boot, so nothing of Amazon's is copied anywhere.
 BB=/bin/busybox.static
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export HOME=/root
@@ -193,7 +193,7 @@ F=ath6k/AR6004/hw3.0
 SYSTEM=
 if [ -n "$LOCKED" ] && E=$(t5_disk MMC); then
 	$BB mkdir -p /android /run/firmware/$F
-	# Fire OS is on main-A or main-B, and the other may be empty.
+	# Fire OS is on main-A or main-B, and the other may be empty, or TECHO5's own.
 	for n in $($BB grep -lE '^PARTNAME=main-[AB]$' /sys/class/block/${E}p*/uevent); do
 		n=${n%/uevent}
 		n=/dev/${n##*/}

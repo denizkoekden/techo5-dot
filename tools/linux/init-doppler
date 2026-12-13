@@ -1,9 +1,10 @@
 #!/bin/busybox.static sh
-# TECHO5 Echo 1st gen (doppler) initramfs init: boot a rootfs slot from the SD card, or stay up with a root
-# shell on the serial console. PID 1.
+# TECHO5 Echo 1st gen (doppler) initramfs init: boot a rootfs slot, or stay up with a root shell on the serial
+# console. PID 1.
 #
-# The store is a directory on userdata, as on the Dot 3 (init-donut), but userdata is on the card and
-# nothing is ever written to the eMMC: no bootloader message and no count of tries in MISC.
+# The store is a directory on userdata, as on the Dot 3 (init-donut), but userdata is on the SD card or on the
+# eMMC's main-A partition (lib/techo5-doppler.sh). Nothing else on the eMMC is ever written: no bootloader
+# message and no count of tries in MISC.
 BB=/bin/busybox.static
 
 $BB mount -t proc proc /proc
@@ -24,7 +25,7 @@ boot_slot() {
 	local i=0 data slot root
 	while [ $i -lt 10 ] && ! t5_disk MMC > /dev/null; do $BB sleep 1; i=$((i + 1)); done
 	t5_lock_emmc || { say "the eMMC is not locked; not going on"; return 1; }
-	data=$(t5_data) || { say "no userdata on the card"; return 1; }
+	data=$(t5_data) || { say "no userdata"; return 1; }
 	$BB mount -t ext4 -o noatime,commit=60 "$data" /data || { say "userdata would not mount"; return 1; }
 	[ -d /data/techo5-store/techo5 ] || { say "no store on userdata"; return 1; }
 	$BB mount --bind /data/techo5-store /store || return 1

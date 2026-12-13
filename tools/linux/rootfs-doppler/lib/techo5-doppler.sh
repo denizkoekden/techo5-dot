@@ -1,7 +1,9 @@
 # techo5-doppler.sh: the Echo 1st gen's disks, for its init (initramfs) and boot.sh. Busybox sh.
 #
-# The eMMC keeps Fire OS untouched: TECHO5 lives on the SD card and only reads from the eMMC. Which of the
-# two is mmcblk0 depends on the kernel, so each is found by what the card says it is.
+# TECHO5 lives on the SD card, or on the eMMC's main-A partition, the one of Fire OS's two system partitions
+# that is not in use. Which of them is for the kernel's command line to say (techo5.disk=main-A), not for what
+# is plugged in: a start from the card works on the card. Everything else on the eMMC is only read. Which of
+# the two is mmcblk0 depends on the kernel, so each is found by what the card says it is.
 BB=${BB:-/bin/busybox.static}
 
 # t5_disk <SD|MMC>: the name of the first disk of that kind, such as mmcblk0.
@@ -15,21 +17,43 @@ t5_disk() {
 	return 1
 }
 
+# t5_internal: whether this start is from the eMMC.
+t5_internal() { $BB grep -q 'techo5\.disk=main-A' /proc/cmdline; }
+
+# t5_part <label>: the name of the eMMC partition with that label, such as mmcblk1p6.
+t5_part() {
+	_u=$($BB grep -l "^PARTNAME=$1\$" /sys/class/block/"$(t5_disk MMC)"p*/uevent) || return 1
+	_u=${_u%/uevent}
+	echo "${_u##*/}"
+}
+
 # t5_lock_emmc: make the eMMC, its boot areas and every partition read-only in the kernel. Fails if any of
-# them stays writable. No eMMC at all is fine: there is nothing to protect.
+# them stays writable. No eMMC at all is fine: there is nothing to protect. On a start from the eMMC main-A
+# stays writable, and so does the disk as a whole, because the kernel refuses writes to every partition of a
+# read-only disk. The node of the whole disk goes instead, so nothing can write past the partitions.
 t5_lock_emmc() {
 	_e=$(t5_disk MMC) || return 0
+	_keep=
+	if t5_internal; then
+		_keep=$(t5_part main-A) || { echo "no main-A partition"; return 1; }
+		$BB rm -f "/dev/$_e"
+	fi
 	for d in /sys/class/block/"$_e"*; do
 		case "${d##*/}" in *rpmb*) continue ;; esac
+		[ -n "$_keep" ] && case "${d##*/}" in "$_e" | "$_keep") continue ;; esac
 		[ -w "$d/force_ro" ] && echo 1 > "$d/force_ro"
 		$BB blockdev --setro "/dev/${d##*/}" 2>/dev/null
 		[ "$($BB cat "$d/ro")" = 1 ] || { echo "${d##*/} stays writable"; return 1; }
 	done
 }
 
-# t5_data: the block device of userdata, waiting for the card. The card's second partition, or the file
-# techo5/data.img on its first, for a card that is not to be partitioned.
+# t5_data: the block device of userdata: main-A on a start from the eMMC. Otherwise, waiting for the card, the
+# card's second partition, or the file techo5/data.img on its first, for a card that is not to be partitioned.
 t5_data() {
+	if t5_internal; then
+		_p=$(t5_part main-A) && echo "/dev/$_p"
+		return
+	fi
 	_i=0
 	until _s=$(t5_disk SD) && [ -b "/dev/${_s}p1" ]; do
 		[ $_i -lt 20 ] || return 1
@@ -51,9 +75,8 @@ t5_data() {
 # t5_idme <mac|btmac>: a factory address, twelve hex digits in lower case, from Fire OS's idme partition. It
 # holds several copies, and blank ones are zeros.
 t5_idme() {
-	_u=$($BB grep -l '^PARTNAME=idme$' /sys/class/block/"$(t5_disk MMC)"p*/uevent) || return 1
-	_u=${_u%/uevent}
-	$BB strings -n 12 "/dev/${_u##*/}" | $BB sed -nE "s/^$1=([0-9A-Fa-f]{12}).*/\1/p" |
+	_p=$(t5_part idme) || return 1
+	$BB strings -n 12 "/dev/$_p" | $BB sed -nE "s/^$1=([0-9A-Fa-f]{12}).*/\1/p" |
 		$BB grep -vx 000000000000 | $BB head -n 1 | $BB tr A-F a-f | $BB grep .
 }
 
