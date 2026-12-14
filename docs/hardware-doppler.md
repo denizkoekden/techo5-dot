@@ -207,7 +207,7 @@ data arrives, but the console doesn't come back by itself.
 
 The serial console's input has no pull-up, so it floats once nothing is connected. Amazon's U-Boot doesn't look for keys
 (`bootdelay=0`), but the second one stops for any key, and the running system has a root shell on that line. Both now pull it up
-(`UART1_RX`, `0x48002182` = `0x118`), and the image turns SysRq off. Both run on the unit. Cold starts with the wires off are still to be tested. How to check a unit before the wires come off is in [install-doppler.md](install-doppler.md).
+(`UART1_RX`, `0x48002182` = `0x118`), and the image turns SysRq off. Both run on the unit. Five cold starts in a row with the serial adapter off and no card all ended on the Wi-Fi. How to check a unit before the wires come off is in [install-doppler.md](install-doppler.md).
 
 A new slot only counts as good when the daemon stays up and `wlan0` is there. If the daemon of a good slot doesn't run, the
 image starts SSH by itself, if it was switched on.
