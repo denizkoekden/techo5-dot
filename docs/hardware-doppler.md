@@ -205,9 +205,9 @@ data arrives, but the console doesn't come back by itself.
 
 ### Without the wires
 
-The serial console's input has no pull-up in Amazon's U-Boot, so it floats once nothing is connected. The second U-Boot
-stops for any key, and the running system has a root shell on that line. Both now pull it up (`UART1_RX`, `0x48002182` = `0x118`), and
-the image turns SysRq off. How to check a unit before the wires come off is in [install-doppler.md](install-doppler.md).
+The serial console's input has no pull-up, so it floats once nothing is connected. Amazon's U-Boot doesn't look for keys
+(`bootdelay=0`), but the second one stops for any key, and the running system has a root shell on that line. Both now pull it up
+(`UART1_RX`, `0x48002182` = `0x118`), and the image turns SysRq off. This is built, and has not run on the unit yet. How to check a unit before the wires come off is in [install-doppler.md](install-doppler.md).
 
 A new slot only counts as good when the daemon stays up and `wlan0` is there. If the daemon of a good slot doesn't run, the
 image starts SSH by itself, if it was switched on.

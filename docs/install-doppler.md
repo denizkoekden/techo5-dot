@@ -71,7 +71,7 @@ Without the serial console and the card, Wi-Fi is the only way in. So, with the 
    the **SSH** switch on.
 2. Log in over SSH once, and install an image over Wi-Fi once: copy the `rootfs.tar.gz` to `/data/techo5-linux`, then
    `slotctl install <file>` and `reboot`. A slot that doesn't come up twice is given up, and the unit goes back to the one before.
-3. Unplug the serial adapter and take the card out, then cut the power and plug the Echo in a few times. It has to be back on Wi-Fi each
+3. Take the wires off the serial adapter (one without power can hold the line low), take the card out, then cut the power and plug the Echo in a few times. It has to be back on Wi-Fi each
    time.
 
 What can't be repaired over Wi-Fi: `/data/boot`, with the second U-Boot, the kernel and the ramdisk, exists only once.
