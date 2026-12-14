@@ -69,6 +69,11 @@ for t in slotctl wifi-set techo5-net; do $BB ln -sfn /usr/local/sbin/$t /usr/sbi
 
 $BB mdev -s
 echo 4 4 1 7 > /proc/sys/kernel/printk
+# The serial console's input has no pull-up, in the loader or in the kernel, and a root shell reads it: with
+# no adapter on the pads it floats, and noise would be typed there. UART1_RX: input, pulled up, mode 0. And
+# no SysRq from a break on that line.
+/usr/lib/techo5/doppler/busybox devmem 0x48002182 16 0x118
+echo 0 > /proc/sys/kernel/sysrq
 
 say() { echo "techo5-doppler boot: $*"; }
 say "slot $($BB cat /run/techo5/slot 2>/dev/null) release $($BB cat /etc/techo5-release 2>/dev/null)"
@@ -302,7 +307,17 @@ fi
 $BB touch /run/techo5/ready
 say "ready at $($BB date)"
 
-# A boot is healthy once the daemon has stayed up for a while (as on the Dot 2): then the slot is committed.
+# The way in when the daemon, whose SSH it is, will not run: the same server with the same keys, where SSH is
+# switched on (config.Security).
+ssh_without_daemon() {
+	[ -s $KEYS/authorized_keys ] && $BB grep -q '"ssh": *true' /data/misc/echolocal/state.json 2>/dev/null &&
+		! $BB pidof dropbear > /dev/null && dropbear -R -s -p 22 -P /run/dropbear.pid &&
+		echo "techo5-doppler boot: SSH started without the daemon" > /dev/kmsg
+}
+
+# A boot is healthy once the daemon has stayed up for a while (as on the Dot 2) and the Wi-Fi is there: then
+# the slot is committed. Without the second, a slot whose radio does not come up would be kept, and nobody
+# could reach it to put it right. Being on a network is not asked for: a new unit has none.
 (
 	$BB sleep 60
 	healthy=
@@ -311,7 +326,7 @@ say "ready at $($BB date)"
 		p1=$($BB pidof echod)
 		$BB sleep 30
 		p2=$($BB pidof echod)
-		if [ -n "$p1" ] && [ "$p1" = "$p2" ]; then healthy=1; break; fi
+		if [ -n "$p1" ] && [ "$p1" = "$p2" ] && [ -e /sys/class/net/wlan0 ]; then healthy=1; break; fi
 		n=$((n + 1))
 	done
 	if [ -n "$healthy" ]; then
@@ -326,7 +341,8 @@ say "ready at $($BB date)"
 			$BB reboot
 			;;
 		*)
-			echo "techo5-doppler boot: the daemon is not staying up" > /dev/kmsg
+			echo "techo5-doppler boot: the daemon is not staying up, or there is no Wi-Fi" > /dev/kmsg
+			ssh_without_daemon
 			;;
 		esac
 	fi

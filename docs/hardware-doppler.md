@@ -203,6 +203,15 @@ With the serial console alone, the second U-Boot takes a kernel and a ramdisk ov
 took 13 minutes to the running daemon (one run). At 230400 the
 data arrives, but the console doesn't come back by itself.
 
+### Without the wires
+
+The serial console's input has no pull-up in Amazon's U-Boot, so it floats once nothing is connected. The second U-Boot
+stops for any key, and the running system has a root shell on that line. Both now pull it up (`UART1_RX`, `0x48002182` = `0x118`), and
+the image turns SysRq off. How to check a unit before the wires come off is in [install-doppler.md](install-doppler.md).
+
+A new slot only counts as good when the daemon stays up and `wlan0` is there. If the daemon of a good slot doesn't run, the
+image starts SSH by itself, if it was switched on.
+
 ## The image
 
 `build-dot-rootfs.py --board doppler` builds the root filesystem, with `init-doppler` as the ramdisk's init
@@ -214,7 +223,8 @@ anything else, all of it or all but `main-A`.
 What the build takes from `build/doppler/` and this repository doesn't have: the kernel's `ath6kl` modules,
 TI's DSPLink and three small modules for the current kernel, a tool that sets up the codecs, a stand-in for
 `libasound`, and a busybox with `devmem`. From elsewhere it also takes `hciattach` (Alpine's
-`bluez-deprecated`) and `PS_ASIC.pst` and `RamPatch.txt` (linux-firmware, `ar3k/1020201`). The kernel, its device tree and the U-Boot aren't here either.
+`bluez-deprecated`) and `PS_ASIC.pst` and `RamPatch.txt` (linux-firmware, `ar3k/1020201`). The kernel, its
+device tree and the U-Boot aren't here either. [echo1-linux](https://github.com/denizkoekden/echo1-linux) has the sources of all of that and builds it.
 
 AirPlay 2 needs binaries built for the Cortex-A8: `ARM_CPU=cortex_a8` for TECHO5's `build-shairport-sync.sh`.
 The ones in the Dots' release are for the Cortex-A53 and use instructions this CPU doesn't have.
@@ -255,4 +265,6 @@ to 683 ms late and lost one packet in ten; with it off, 13 ms and none.
 - [ ] The action button and the mute button, by hand.
 - [x] The DSP's echo canceller works ([Sound and volume](#sound-and-volume)). The CPU has no room for the daemon's.
 - [ ] The proxy's connections (it advertises them), and Bluetooth audio to another speaker.
-- [ ] An installer.
+- [x] An installer ([install-doppler.md](install-doppler.md)), in QEMU with a copy of this unit's eMMC: the backup, the installation, the start from
+      `main-A` and the way back.
+- [ ] The installer on another Echo.

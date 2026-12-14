@@ -1,0 +1,240 @@
+#!/bin/busybox.static sh
+# techo5-install: put TECHO5 on the Echo 1st gen's own eMMC, from a start off the SD card. Run it in the root
+# shell on the serial console.
+#
+#   techo5-install check     say what is found; nothing on the eMMC is written
+#   techo5-install backup    the whole eMMC onto the card, read back and compared (about half an hour)
+#   techo5-install install   TECHO5 onto main-A, then the start marker
+#   techo5-install undo      the start marker back to Fire OS; main-A stays as it is
+#
+# It writes main-A, the Fire OS system partition that is not in use and has to be empty, and one sector of the
+# idme partition. That sector holds boot.idme, which tells Amazon's U-Boot where to start from. It comes last,
+# so until then the unit starts Fire OS as before. The card always wins over the eMMC, so it is also the way back.
+BB=${BB:-/bin/busybox.static}
+set -o pipefail
+. /lib/techo5-doppler.sh
+for a in awk blockdev cat chmod cmp cp cut date dd df find grep gunzip gzip head ls mkdir mkfifo mount mv od rm sed sha256sum \
+	sleep sort split sync tail tar tee touch tr umount wc xxd; do eval "$a() { \$BB $a \"\$@\"; }"; done
+
+W=/run/techo5/install
+C=/run/techo5/card
+F=$C/techo5/install
+B=$C/techo5-backup
+FIRMWARE=lib/firmware/ath6k/AR6004/hw3.0/fw.ram.bin
+die() { echo "techo5-install: $*" >&2; exit 1; }
+ro() { cat "/sys/class/block/$1/ro"; }
+sector() { dd if="$1" bs=512 skip="$2" count=1 2>/dev/null; }
+fresh() { sync; echo 3 > /proc/sys/vm/drop_caches; }
+
+lock() {
+	umount $W/a 2>/dev/null
+	sync
+	t5_lock_emmc || echo "techo5-install: WARNING: the eMMC is not locked again" >&2
+}
+
+# unlock <partition>: that one writable, and the disk as a whole, without which no partition is. All others have
+# to be read-only.
+unlock() {
+	echo 0 > "/sys/block/$E/force_ro"
+	blockdev --setrw "/dev/$E" && blockdev --setrw "/dev/$1" || return 1
+	for d in /sys/class/block/"$E"*; do
+		case "${d##*/}" in *rpmb* | "$E" | "$1") continue ;; esac
+		[ "$(cat "$d/ro")" = 1 ] || { echo "${d##*/} is writable"; return 1; }
+	done
+	[ "$(ro "$1")" = 0 ]
+}
+
+# crc <file>: its CRC-32 as four bytes, little endian, which is how gzip ends its output.
+crc() { gzip -c < "$1" | tail -c 8 | head -c 4; }
+
+# marker <from> <to>: prepare the sector that moves the start from one system partition to the other. Sets S, its
+# number in the idme partition, and leaves the sector in $W/sector.old and $W/sector.new, and the partition as it
+# has to be afterwards in $W/idme.new.
+#
+# boot.idme is a file in an ext3 file system, and old copies of it lie around in there, so which sector is the
+# live one is for the file system to say: the file is changed in place in a copy in RAM, and of the sectors that
+# then differ, the one that holds a marker is it.
+marker() {
+	umount $W/m 2>/dev/null
+	rm -rf $W/idme* $W/file.* $W/text.* $W/sector.*
+	mkdir -p $W/m
+	dd if="/dev/$I" of=$W/idme bs=64k 2>/dev/null && cp $W/idme $W/idme.try || { echo "no room for a copy of idme"; return 1; }
+	[ "$(od -An -tx1 -j 1080 -N 2 $W/idme | tr -d ' ')" = 53ef ] || { echo "idme is not an ext file system"; return 1; }
+	# The journal is not looked at by the U-Boot either: with anything in it, the two could read different files.
+	[ $(($(od -An -tu1 -j 1120 -N 1 $W/idme) & 4)) = 0 ] || { echo "idme's journal is not clean: start Fire OS once"; return 1; }
+	mount -t ext4 -o loop,ro,noload $W/idme $W/m || { echo "idme would not mount"; return 1; }
+	cp $W/m/boot.idme $W/file.old
+	umount $W/m
+	n=$(wc -c < $W/file.old)
+	[ "$n" -gt 16 ] && [ "$n" -le 512 ] || { echo "boot.idme has $n bytes"; return 1; }
+	[ "$(head -c 8 $W/file.old | xxd -p)" = 49444d4500000000 ] || { echo "boot.idme has another header"; return 1; }
+	z=$(od -An -tu4 -j 8 -N 4 $W/file.old | tr -d ' ')
+	[ "$((z + 16))" -le "$n" ] || { echo "boot.idme is cut short"; return 1; }
+	tail -c +17 $W/file.old | head -c "$z" > $W/text.old
+	crc $W/text.old > $W/crc
+	dd if=$W/file.old bs=4 skip=3 count=1 2>/dev/null | cmp -s - $W/crc || { echo "boot.idme's checksum is wrong"; return 1; }
+	[ "$(sed -n 1p $W/text.old)" = "bootmode=$1" ] && [ "$(sed -n 2p $W/text.old)" = "knowngood=$1" ] ||
+		{ echo "the start marker is not bootmode=$1 and knowngood=$1, but:"; sed 's/^/  /' $W/text.old; return 1; }
+	sed "1s/$1/$2/;2s/$1/$2/" $W/text.old > $W/text.new
+	[ "$(wc -c < $W/text.new)" = "$z" ] || { echo "the new marker has another length"; return 1; }
+	{ head -c 12 $W/file.old; crc $W/text.new; cat $W/text.new; tail -c +$((z + 17)) $W/file.old; } > $W/file.new
+	[ "$(wc -c < $W/file.new)" = "$n" ] || return 1
+
+	mount -t ext4 -o loop $W/idme.try $W/m || { echo "the copy of idme would not mount"; return 1; }
+	dd if=$W/file.new of=$W/m/boot.idme conv=notrunc 2>/dev/null
+	umount $W/m
+	S=
+	for s in $(cmp -l $W/idme $W/idme.try | awk '{ s = int(($1 - 1) / 512); if (!(s in a)) { a[s] = 1; print s } }'); do
+		[ "$(sector $W/idme "$s" | head -c 4)" = IDME ] || continue
+		[ -z "$S" ] || { echo "more than one marker changed"; return 1; }
+		S=$s
+	done
+	[ -n "$S" ] || { echo "the marker's sector was not found"; return 1; }
+	sector $W/idme "$S" > $W/sector.old
+	{ cat $W/file.new; tail -c +$((n + 1)) $W/sector.old; } > $W/sector.new
+	head -c "$n" $W/sector.old | cmp -s - $W/file.old && [ "$(wc -c < $W/sector.new)" = 512 ] ||
+		{ echo "the sector does not hold boot.idme"; return 1; }
+	mv $W/idme $W/idme.new
+	dd if=$W/sector.new of=$W/idme.new bs=512 seek="$S" conv=notrunc 2>/dev/null
+	rm -f $W/idme.try
+}
+
+# marker_write: the sector prepared by marker onto the eMMC, and the whole partition compared with what it has to be.
+marker_write() {
+	sector "/dev/$I" "$S" | cmp -s - $W/sector.old || die "the marker changed meanwhile; nothing written"
+	unlock "$I" || { lock; die "idme did not unlock; nothing written"; }
+	dd if=$W/sector.new of="/dev/$I" bs=512 seek="$S" conv=notrunc,fsync 2>/dev/null
+	fresh
+	if ! cmp -s "/dev/$I" $W/idme.new; then
+		dd if=$W/sector.old of="/dev/$I" bs=512 seek="$S" conv=notrunc,fsync 2>/dev/null
+		lock
+		die "the marker did not read back right; the old one was written again. Compare idme with the backup before anything else"
+	fi
+	lock
+}
+
+# find_parts: what every command needs: a start from the card, the eMMC's partitions by name, and the card mounted.
+find_parts() {
+	t5_internal && die "this start is from the eMMC itself; start from the SD card"
+	E=$(t5_disk MMC) || die "no eMMC"
+	I=$(t5_part idme) && A=$(t5_part main-A) && Z=$(t5_part main-B) || die "idme, main-A or main-B is missing"
+	[ "$A" = "${E}p6" ] || die "main-A is $A; the loader of this image looks for it on partition 6"
+	t5_lock_emmc || die "the eMMC is not locked"
+	mkdir -p $W/a $C
+	if ! grep -q " $C " /proc/mounts; then
+		s=$(t5_disk SD) && mount -t vfat -o noatime,umask=077 "/dev/${s}p1" $C || die "the card would not mount"
+	fi
+	touch $C/techo5-test && rm $C/techo5-test || die "the card is not writable"
+}
+
+# check: whether TECHO5 can go on this unit. Dies with the reason where it can't.
+check() {
+	why=$(marker main-B main-A) || die "$why"
+	marker main-B main-A
+	echo "start marker:  main-B, in sector $S of idme"
+	mount -t ext4 -o ro,noload "/dev/$Z" $W/a || die "main-B would not mount"
+	[ -s $W/a/$FIRMWARE ] && [ -x $W/a/usr/local/bin/audioproxyd ]
+	ok=$?
+	umount $W/a
+	[ $ok = 0 ] || die "main-B has no Fire OS with the Wi-Fi firmware and the audio service, which TECHO5 needs"
+	echo "main-B:        Fire OS, stays"
+	mount -t ext4 -o ro,noload "/dev/$A" $W/a || die "main-A would not mount"
+	x=$(ls -A $W/a | grep -vxE 'lost\+found|boot|techo5-store|techo5-linux|techo5-addons|misc' | head -n 5)
+	[ -z "$x" ] && [ -e $W/a/boot ] && [ ! -d $W/a/techo5-store ] && x=boot
+	umount $W/a
+	[ -z "$x" ] || die "main-A is not empty ($(echo $x)). It may be a Fire OS; this installer leaves it alone"
+	echo "main-A:        empty, or an earlier TECHO5"
+	(cd $F 2>/dev/null && sha256sum -c SHA256SUMS > $W/sums 2>&1) ||
+		die "the files in techo5/install on the card are missing or damaged: $(grep -v ': OK$' $W/sums)"
+	for f in uImage kernel initrd rootfs.tar.gz; do grep -qx "$f: OK" $W/sums || die "$f is not in SHA256SUMS"; done
+	echo "card:          all files are right"
+}
+
+# have_backup: a finished backup of this unit. idme holds the unit's own addresses and serial number, so it tells
+# units apart.
+have_backup() {
+	[ -f $B/complete ] && [ "$(cat $B/idme.sha256)" = "$(sha256sum < "/dev/$I" | cut -c 1-64)" ]
+}
+
+backup() {
+	[ ! -e $B ] || die "there is a backup folder on the card already: techo5-backup. Move it away first"
+	free=$(df -k $C | tail -n 1 | awk '{ print $(NF - 2) }')
+	[ "$free" -gt 600000 ] || die "the card has only $((free / 1024)) MB left"
+	mkdir $B
+	for d in "${E}boot0" "${E}boot1" "$E"; do
+		n=mmcblk1${d#"$E"}
+		echo "$n: reading, $(($(cat "/sys/class/block/$d/size") / 2048)) MB"
+		rm -f $W/pipe
+		mkfifo $W/pipe
+		sha256sum < $W/pipe > $W/sum &
+		p=$!
+		dd if="/dev/$d" bs=1M 2>/dev/null | tee $W/pipe | gzip -1 | split -b 1000m - $B/$n.gz. || die "$n: not all of it went onto the card"
+		wait $p
+		cut -c 1-64 $W/sum > $B/$n.sha256
+		fresh
+		echo "$n: comparing"
+		[ "$(cat $B/$n.gz.* | gunzip | sha256sum | cut -c 1-64)" = "$(cat $B/$n.sha256)" ] || die "$n: the backup does not read back right"
+	done
+	for p in /sys/block/"$E"/"$E"p*; do echo "${p##*/} $(grep PARTNAME "$p/uevent") $(cat "$p/start") $(cat "$p/size")"; done > $B/parts.txt
+	sha256sum < "/dev/$I" | cut -c 1-64 > $B/idme.sha256
+	touch $B/complete
+	fresh
+	echo "The backup is complete. It holds the unit's addresses, serial number and Amazon's software: keep it to yourself."
+}
+
+install() {
+	check
+	have_backup || die "no finished backup of this unit on the card: run techo5-install backup first"
+	echo "backup:        there"
+	echo
+	echo "This replaces what is on main-A and makes the unit start TECHO5. Type install to go on:"
+	read -r x
+	[ "$x" = install ] || die "nothing written"
+	trap 'lock' EXIT
+	cp $W/sector.old $B/start-marker-fireos.bin
+	unlock "$A" || die "main-A did not unlock"
+	# The file system stays: Amazon's U-Boot is from 2010 and may not read what a newer mke2fs makes.
+	mount -t ext4 -o noatime "/dev/$A" $W/a || die "main-A would not mount"
+	echo "copying"
+	rm -rf $W/a/boot $W/a/techo5-store
+	mkdir -p $W/a/boot $W/a/techo5-store/techo5/slots/a $W/a/techo5-store/techo5/slots/b
+	cp $F/uImage $F/kernel $F/initrd $W/a/boot/ && cp $W/sector.old $W/a/boot/start-marker-fireos.bin || die "copying failed"
+	T=$W/a/techo5-store/techo5
+	for s in a b; do
+		tar -xzf $F/rootfs.tar.gz -C $T/slots/$s || die "slot $s did not unpack"
+		[ -x $T/slots/$s/sbin/init ] && [ -x $T/slots/$s/usr/local/bin/echod ] || die "slot $s is not complete"
+		echo good > $T/slots/$s.state
+	done
+	echo a > $T/active
+	touch $T/.techo5-store
+	chmod 700 $W/a/techo5-store $T
+	umount $W/a || die "main-A would not unmount"
+	fresh
+	echo "comparing"
+	mount -t ext4 -o ro "/dev/$A" $W/a || die "main-A would not mount again"
+	for f in uImage kernel initrd; do cmp $F/$f $W/a/boot/$f || die "$f did not read back right"; done
+	for s in a b; do
+		(cd $T/slots/$s && find . -type f | sort | while read -r f; do sha256sum "$f"; done) > $W/slot.$s || die "slot $s cannot be read"
+	done
+	[ -s $W/slot.a ] && cmp $W/slot.a $W/slot.b || die "the two slots differ"
+	lock
+	marker_write
+	trap - EXIT
+	echo "Done. Unplug the power, take the card out, and plug it in again. After a minute the unit opens the hotspot"
+	echo "\"Setup\" and its name. techo5-install undo takes it back to Fire OS."
+}
+
+undo() {
+	why=$(marker main-A main-B) || die "$why"
+	marker main-A main-B
+	marker_write
+	echo "The unit starts Fire OS again once the card is out."
+}
+
+case "$1" in
+check) find_parts; check; have_backup && echo "backup:        there" || echo "backup:        none of this unit on the card" ;;
+backup) find_parts; backup ;;
+install) find_parts; install ;;
+undo) find_parts; undo ;;
+*) sed -n '2,/^BB=/p' "$0" | sed '/^BB=/d;s/^# \{0,1\}//'; exit 1 ;;
+esac
