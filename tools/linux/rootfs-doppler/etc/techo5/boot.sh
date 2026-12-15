@@ -92,8 +92,15 @@ WDPID=
 # An oops leaves the kernel half there: a panic restarts it (panic=10 on the command line).
 echo 1 > /proc/sys/kernel/panic_on_oops
 # No throttling, as in Amazon's system: the OPPs carry no voltage, so 800 MHz cooled next to nothing and left
-# AirPlay short. The critical trip (90 °C, power-off) is the core's, whatever the governor, and stays.
-for z in /sys/class/thermal/thermal_zone*; do [ -w $z/policy ] && echo user_space > $z/policy; done
+# AirPlay short. The critical trip (power-off) is the core's, whatever the governor: at 100 °C rather than
+# the device tree's 90. Mainline adds 20 °C to this sensor (constant_pcb), so that is a reading of 80 °C;
+# TI names 90 °C (industrial) and 105 °C (extended) junction for the DM3730.
+for z in /sys/class/thermal/thermal_zone*; do
+	[ -w $z/policy ] && echo user_space > $z/policy
+	for t in $z/trip_point_*_type; do
+		[ "$(cat $t)" = critical ] && echo 100000 > ${t%_type}_temp
+	done
+done
 
 # --- Userdata first: the store is on it.
 DATA=$(t5_data)
