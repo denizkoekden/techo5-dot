@@ -91,6 +91,9 @@ WDPID=
 [ -e /dev/watchdog ] && { $BB watchdog -F -T 60 -t 15 /dev/watchdog & WDPID=$!; }
 # An oops leaves the kernel half there: a panic restarts it (panic=10 on the command line).
 echo 1 > /proc/sys/kernel/panic_on_oops
+# No throttling, as in Amazon's system: the OPPs carry no voltage, so 800 MHz cooled next to nothing and left
+# AirPlay short. The critical trip (90 °C, power-off) is the core's, whatever the governor, and stays.
+for z in /sys/class/thermal/thermal_zone*; do [ -w $z/policy ] && echo user_space > $z/policy; done
 
 # --- Userdata first: the store is on it.
 DATA=$(t5_data)
