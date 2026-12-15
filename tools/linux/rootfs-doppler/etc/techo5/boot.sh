@@ -84,8 +84,13 @@ say "slot $($BB cat /run/techo5/slot 2>/dev/null) release $($BB cat /etc/techo5-
 LOCKED=
 if why=$(t5_lock_emmc); then LOCKED=1; else say "the eMMC is not locked ($why): no Wi-Fi and no sound"; fi
 
-# A hang ends in a reset: the watchdog is fed every 15 s and bites after 60.
-[ -e /dev/watchdog ] && $BB watchdog -T 60 -t 15 /dev/watchdog
+# A hang ends in a reset: the watchdog is fed every 15 s and bites after 60. Only while this script runs:
+# the daemon feeds it from then on (echod's hwdog), so a daemon that freezes resets the board too. Fed
+# from here alone, a frozen daemon was kept up for 5 h (14.12.2026).
+WDPID=
+[ -e /dev/watchdog ] && { $BB watchdog -F -T 60 -t 15 /dev/watchdog & WDPID=$!; }
+# An oops leaves the kernel half there: a panic restarts it (panic=10 on the command line).
+echo 1 > /proc/sys/kernel/panic_on_oops
 
 # --- Userdata first: the store is on it.
 DATA=$(t5_data)
@@ -303,7 +308,9 @@ if [ -d /data/techo5-linux ]; then
 	TECHO5_BT_CONNECT=1 /usr/local/sbin/techo5-bt > /dev/null 2>&1 &
 fi
 
-# --- Everything the daemon needs is there: let it start (techo5-run waits on this).
+# --- Everything the daemon needs is there: let it start (techo5-run waits on this). The watchdog goes to
+# the daemon: busybox stops it on TERM (magic close), and the daemon opens it as it starts.
+[ -n "$WDPID" ] && kill "$WDPID"
 $BB touch /run/techo5/ready
 say "ready at $($BB date)"
 
